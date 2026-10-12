@@ -316,5 +316,6 @@ Not a full offline-first sync. Required behavior:
 - [x] P7 Invoice, print/PDF, share
 - [x] P8 Reports, PWA/offline, export, polish
 - [x] P9 Security & production hardening pass
+- [x] P10 UI redesign
 
 **Recorded decisions**: PBKDF2 iterations = 100000 ; compatibility_date = 2026-10-11 ; Worker URL = not recorded
