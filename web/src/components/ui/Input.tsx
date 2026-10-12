@@ -1,23 +1,28 @@
-import type { InputHTMLAttributes, ReactNode } from "react";
+import { useId, type InputHTMLAttributes, type ReactNode } from "react";
 
 interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "prefix"> {
-  label?: string;
+  label?: ReactNode;
   hint?: string;
   error?: string | null;
   prefix?: ReactNode;
+  unwrapped?: boolean;
+  controlSize?: "default" | "sm";
+  wrapperClassName?: string;
 }
 
-export function Input({ label, hint, error, prefix, id, className = "", ...props }: InputProps) {
-  const inputId = id ?? `input-${label?.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-") ?? "field"}`;
+export function Input({ label, hint, error, prefix, unwrapped = false, controlSize = "default", wrapperClassName = "", id, className = "", ...props }: InputProps) {
+  const generatedId = useId();
+  if (unwrapped) return <input {...props} id={id} className={`${controlSize === "sm" ? "h-11 text-sm" : "h-12 text-base"} w-full rounded-token border border-rule bg-surface px-3 text-fg outline-none placeholder:text-muted ${className}`} />;
+  const inputId = id ?? generatedId;
   return (
-    <label className="block text-sm font-medium text-fg" htmlFor={inputId}>
+    <label className={`block text-sm font-medium text-fg ${wrapperClassName}`} htmlFor={inputId}>
       {label ? <span className="text-[13px] font-medium text-muted">{label}</span> : null}
       <span className="relative mt-2 block">
         {prefix ? <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-muted">{prefix}</span> : null}
         <input
           {...props}
           id={inputId}
-          className={`h-12 w-full rounded-token border border-rule bg-surface px-3 text-base text-fg outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2 ${prefix ? "pl-10" : ""} ${className}`}
+          className={`${controlSize === "sm" ? "h-11 text-sm" : "h-12 text-base"} w-full rounded-token border border-rule bg-surface px-3 text-fg outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2 ${prefix ? "pl-10" : ""} ${className}`}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
         />

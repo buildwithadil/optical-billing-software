@@ -1,4 +1,9 @@
 export { Badge } from "./Badge";
+export { ActionCard } from "./ActionCard";
+export { Checkbox } from "./Checkbox";
+export { ColorInput } from "./ColorInput";
+export { Field } from "./Field";
+export { FileInput } from "./FileInput";
 export { BottomBar } from "./BottomBar";
 export { BottomSheet } from "./BottomSheet";
 export { Button } from "./Button";
@@ -7,6 +12,8 @@ export { Input } from "./Input";
 export { ListRow } from "./ListRow";
 export { MoneyText } from "./MoneyText";
 export { SearchField } from "./SearchField";
+export { Select } from "./Select";
 export { SegmentedControl } from "./SegmentedControl";
 export { Skeleton } from "./Skeleton";
 export { Toast } from "./Toast";
+export { Textarea } from "./Textarea";
