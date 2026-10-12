@@ -6,6 +6,7 @@ import { PaymentPanel, type PaymentPayload, type PaymentSubmissionResult } from 
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { cacheSale, readCachedSale, type SaleResponse } from "../lib/sales";
+import { Badge, Button } from "../components/ui";
 
 function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Unable to reach the Worker. Please try again.";
@@ -15,11 +16,7 @@ function displayDate(value: string): string {
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
 }
 
-function statusClass(status: SaleResponse["payment_status"]): string {
-  if (status === "Paid") return "bg-success/10 text-success";
-  if (status === "Cancelled") return "bg-muted/15 text-muted";
-  return "bg-amber-500/10 text-amber-700 dark:text-amber-300";
-}
+function statusBadge(status: SaleResponse["payment_status"]) { return status === "Paid" ? <Badge variant="paid">Paid</Badge> : status === "Due" ? <Badge variant="due">Due</Badge> : <Badge variant="cancelled">Cancelled</Badge>; }
 
 function snapshotShop(shop: PublicShop, sale: SaleResponse): PublicShop {
   return shop.id === sale.shop_id ? shop : {
@@ -116,7 +113,7 @@ export function SaleDetailPage() {
 
   if (loading || !sale || !shop) return <main className="mx-auto max-w-3xl px-5 py-12 text-sm text-muted">{error ?? "Loading sale…"}</main>;
 
-  return <main className="mx-auto max-w-3xl px-5 py-8 pb-14 sm:px-8 sm:py-12"><div className="flex flex-wrap items-center justify-between gap-3"><button className="text-sm font-medium text-accent" type="button" onClick={() => navigate(-1)}>← Back</button><button className="min-h-11 rounded-token bg-accent px-4 text-sm font-medium text-accent-contrast" type="button" onClick={() => navigate(`/invoice/${sale.id}`)}>Print / Save PDF</button></div><div className="mt-5 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted">{shop.name}</p><h1 className="mt-1 text-3xl font-semibold tracking-tight">{sale.invoice_no}</h1><p className="mt-2 text-sm text-muted">{sale.customer_snapshot.name} · {sale.customer_snapshot.phone}</p></div><span className={`rounded-full px-3 py-1.5 text-sm font-semibold ${statusClass(sale.payment_status)}`}>{sale.payment_status}</span></div>
+   return <main className="mx-auto max-w-[720px] px-5 py-8 pb-14 sm:px-8 sm:py-12"><div className="flex flex-wrap items-center justify-between gap-3"><Button variant="ghost" type="button" onClick={() => navigate(-1)}>Back</Button><Button variant="secondary" type="button" onClick={() => navigate(`/invoice/${sale.id}`)}>Print / Save PDF</Button></div><div className="mt-5 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted">{shop.name}</p><h1 className="mt-1 font-display text-3xl font-bold tracking-tight">{sale.invoice_no}</h1><p className="mt-2 text-sm text-muted">{sale.customer_snapshot.name} · {sale.customer_snapshot.phone}</p></div>{statusBadge(sale.payment_status)}</div>
     {error ? <p className="mt-5 rounded-token bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
     <section className="mt-8 rounded-token border border-border bg-surface p-6 shadow-soft"><h2 className="text-lg font-semibold">Items</h2><div className="mt-4 divide-y divide-border">{sale.items.map((item) => <div className="flex justify-between gap-4 py-3 text-sm" key={item.id}><div><p className="font-medium">{item.name} × {item.qty}</p><p className="text-xs text-muted">{item.category_name}</p></div><span className="font-medium">{formatINR(item.line_total_paise)}</span></div>)}</div><div className="mt-4 flex justify-between border-t border-border pt-4"><span className="font-medium">Total</span><span className="text-lg font-semibold">{formatINR(sale.total_paise)}</span></div>{sale.discount_paise > 0 ? <p className="mt-2 text-right text-sm text-muted">Discount {formatINR(sale.discount_paise)}</p> : null}</section>
      <section className="mt-6 rounded-token border border-border bg-surface p-6 shadow-soft"><div className="flex items-center justify-between gap-4"><h2 className="text-lg font-semibold">Payments</h2><div className="text-right text-sm"><p className="text-muted">Paid {formatINR(sale.paid_paise)}</p><p className="font-semibold">Balance {formatINR(sale.balance_paise)}</p></div></div><div className="mt-4 divide-y divide-border">{sale.payments.length === 0 ? <p className="py-3 text-sm text-muted">No payments recorded.</p> : sale.payments.map((payment) => <div className="flex items-center justify-between gap-4 py-3 text-sm" key={payment.id}><div><p className="font-medium capitalize">{payment.kind} · {payment.method.toUpperCase()}</p><p className="text-xs text-muted">{displayDate(payment.received_at)} {payment.upi_ref ? `· UTR ${payment.upi_ref}` : ""}</p></div><span className={payment.kind === "refund" ? "font-medium text-danger" : "font-medium text-success"}>{payment.kind === "refund" ? "−" : "+"}{formatINR(payment.amount_paise)}</span></div>)}</div>{sale.status === "active" && sale.balance_paise > 0 ? <div className="mt-5 border-t border-border pt-5"><h3 className="font-medium">Collect balance</h3><PaymentPanel key={`${sale.id}-${sale.balance_paise}`} shop={shop} totalPaise={sale.balance_paise} defaultAmountPaise={sale.balance_paise} fixedAmount isAdmin={user?.role === "admin"} busy={busy} error={error} pendingKey={`optical-pos-balance-payment:${sale.id}`} invoiceNote={sale.invoice_no} onConfirm={collectBalance} confirmLabel="Record cash payment" /></div> : null}</section>

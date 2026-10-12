@@ -4,14 +4,7 @@ import { customerDetailSchema, customerSchema, type CustomerDetail } from "../..
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { formatAxis, formatRxValue, type PrescriptionInput } from "../../../shared/rx";
 import { RxForm, emptyPrescription } from "../components/RxForm";
-
-function formatPaise(value: number): string {
-  const negative = value < 0;
-  const absolute = Math.abs(Math.trunc(value));
-  const rupees = Math.floor(absolute / 100).toString();
-  const paise = String(absolute % 100).padStart(2, "0");
-  return `${negative ? "−" : ""}₹${rupees}.${paise}`;
-}
+import { Badge, EmptyState, ListRow, MoneyText, Skeleton } from "../components/ui";
 
 function displayDate(value: string): string {
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(value));
@@ -71,20 +64,20 @@ export function CustomerDetailPage() {
     } catch (caught) { setServerError(errorText(caught)); } finally { setSaving(false); }
   }
 
-  if (loading) return <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8"><p className="text-sm text-muted">Loading customer…</p></main>;
+  if (loading) return <main className="mx-auto max-w-[960px] px-5 py-10 sm:px-8"><Skeleton className="h-8 w-48" /><Skeleton className="mt-4 h-32" /></main>;
   if (error || !detail) return <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8"><section className="rounded-token border border-danger/30 bg-danger/10 p-5"><p className="text-sm text-danger">{error ?? "Customer not found"}</p><button className="mt-4 underline" type="button" onClick={() => navigate("/customers")}>Back to customers</button></section></main>;
 
   const { customer, sales, prescriptions, dues_paise } = detail;
   return (
     <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
-      <Link className="text-sm text-muted hover:text-text" to="/customers">← Customers</Link>
-      <div className="mt-6 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">Customer profile</p><h1 className="mt-3 text-3xl font-semibold tracking-tight">{customer.name}</h1><p className="mt-2 text-sm text-muted">{customer.phone}</p></div><div className={`rounded-full px-4 py-2 text-sm font-medium ${dues_paise > 0 ? "bg-danger/10 text-danger" : "bg-success/10 text-success"}`}>{dues_paise > 0 ? `${formatPaise(dues_paise)} due` : "No dues"}</div></div>
+       <Link className="text-sm text-muted underline" to="/customers">Back to customers</Link>
+       <div className="mt-6 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted">Customer profile</p><h1 className="mt-2 font-display text-3xl font-bold tracking-tight">{customer.name}</h1><p className="mt-2 text-sm text-muted">{customer.phone}</p></div>{dues_paise > 0 ? <Badge variant="due"><MoneyText paise={dues_paise} /> due</Badge> : <Badge variant="paid">No dues</Badge>}</div>
 
       <section className="mt-8 rounded-token border border-border bg-surface p-6 shadow-soft"><div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">Contact details</h2><button className="min-h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" onClick={() => setEditing((current) => !current)}>{editing ? "Cancel" : "Edit"}</button></div>{editing ? <EditCustomerForm customer={customer} busy={saving} error={serverError} onSave={(next) => void saveCustomer(next)} /> : <dl className="mt-5 grid gap-5 sm:grid-cols-2"><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">Phone</dt><dd className="mt-1 text-sm">{customer.phone}</dd></div><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">Alternate phone</dt><dd className="mt-1 text-sm">{customer.alt_phone ?? "—"}</dd></div><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">Email</dt><dd className="mt-1 text-sm">{customer.email ?? "—"}</dd></div><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">State code</dt><dd className="mt-1 text-sm">{customer.state_code ?? "—"}</dd></div><div className="sm:col-span-2"><dt className="text-xs uppercase tracking-[0.14em] text-muted">Address</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{customer.address ?? "—"}</dd></div>{customer.notes ? <div className="sm:col-span-2"><dt className="text-xs uppercase tracking-[0.14em] text-muted">Notes</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{customer.notes}</dd></div> : null}</dl>}</section>
 
       <section className="mt-6 rounded-token border border-border bg-surface p-6 shadow-soft"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Prescription history</h2><p className="mt-1 text-sm text-muted">Saved prescriptions are immutable. Add a new version to supersede one.</p></div><button className="min-h-11 rounded-token bg-accent px-4 text-sm font-medium text-accent-contrast" type="button" onClick={() => { setAddingRx((current) => !current); setServerError(null); }}>{addingRx ? "Close" : "Add prescription"}</button></div>{addingRx ? <div className="mt-6 border-t border-border pt-6"><RxForm initialValue={emptyPrescription()} busy={saving} serverError={serverError} onSubmit={savePrescription} /></div> : null}<div className="mt-6 space-y-3">{prescriptions.length === 0 ? <p className="rounded-token border border-dashed border-border p-5 text-sm text-muted">No prescriptions saved yet.</p> : prescriptions.map((rx) => <PrescriptionCard key={rx.id} prescription={rx} />)}</div></section>
 
-       <section className="mt-6 rounded-token border border-border bg-surface p-6 shadow-soft"><div className="flex items-center justify-between"><div><h2 className="text-lg font-semibold">Sales history</h2><p className="mt-1 text-sm text-muted">History across the shared platform, grouped by shop.</p></div><span className="text-sm text-muted">{sales.length} shown</span></div><div className="mt-5 space-y-3">{sales.length === 0 ? <p className="rounded-token border border-dashed border-border p-5 text-sm text-muted">No sales yet.</p> : sales.map((sale) => <Link to={`/sales/${sale.id}`} key={sale.id} className="flex flex-wrap items-center justify-between gap-4 rounded-token border border-border p-4 hover:border-accent"><div><p className="font-medium">{sale.invoice_no}</p><p className="mt-1 text-sm text-muted">{sale.shop_name} · {displayDate(sale.created_at)}</p></div><div className="text-right"><p className="font-medium">{formatPaise(sale.total_paise)}</p><p className={`mt-1 text-xs ${sale.payment_status === "Cancelled" ? "text-muted" : sale.payment_status === "Paid" ? "text-success" : "text-amber-700 dark:text-amber-300"}`}>{sale.payment_status}{sale.payment_status === "Due" ? ` · ${formatPaise(sale.balance_paise)} due` : ""}</p></div></Link>)}</div></section>
+       <section className="mt-6 rounded-token border border-rule bg-surface p-6"><div className="flex items-center justify-between"><div><h2 className="font-display text-xl font-bold">Sales history</h2><p className="mt-1 text-sm text-muted">History across the shared platform, grouped by shop.</p></div><span className="text-sm text-muted">{sales.length} shown</span></div>{sales.length === 0 ? <EmptyState title="No sales yet" description="Saved sales for this customer will appear here." /> : <div className="mt-4">{sales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.invoice_no} subtitle={`${sale.shop_name} · ${displayDate(sale.created_at)}`} value={<><MoneyText paise={sale.total_paise} />{sale.payment_status === "Paid" ? <Badge variant="paid">Paid</Badge> : sale.payment_status === "Due" ? <Badge variant="due">Due</Badge> : <Badge variant="cancelled">Cancelled</Badge>}</>} />)}</div>}</section>
     </main>
   );
 }
