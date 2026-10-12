@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTheme } from "../theme/ThemeProvider";
 import { useAuth } from "../auth/AuthContext";
+import { Button, Input } from "../components/ui";
 
 export function LoginPage() {
   const { theme } = useTheme();
@@ -20,7 +21,7 @@ export function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-5 py-10 text-text">
-      <section className="w-full max-w-md rounded-token border border-border bg-surface/95 p-7 shadow-soft sm:p-10">
+      <section className="w-full max-w-md rounded-token border border-rule bg-surface p-7 sm:p-10">
         <div className="mb-8">
           <p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">{theme.appName}</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">Welcome back</h1>
@@ -28,32 +29,26 @@ export function LoginPage() {
         </div>
 
         <form className="space-y-5" onSubmit={submit}>
-          <div>
-            <label className="text-sm font-medium" htmlFor="username">Username</label>
-            <input
+          <Input
               id="username"
-              className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-4 text-text placeholder:text-muted"
+              label="Username"
               autoComplete="username"
               autoCapitalize="none"
               required
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-            />
-          </div>
+          />
 
-          <div>
-            <label className="text-sm font-medium" htmlFor="password">Password or PIN</label>
-            <input
+          <Input
               id="password"
-              className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-4 text-text placeholder:text-muted"
+              label="Password or PIN"
               type="password"
               autoComplete="current-password"
               inputMode="text"
               required
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-            />
-          </div>
+          />
 
           {error ? (
             <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
@@ -61,13 +56,7 @@ export function LoginPage() {
             </p>
           ) : null}
 
-          <button
-            className="h-12 w-full rounded-token bg-accent px-4 font-medium text-accent-contrast transition hover:bg-accent/90 disabled:cursor-wait disabled:opacity-60"
-            type="submit"
-            disabled={isBusy}
-          >
-            {isBusy ? "Signing in…" : "Sign in"}
-          </button>
+          <Button className="w-full" type="submit" variant="primary" loading={isBusy}>Sign in</Button>
         </form>
       </section>
     </main>

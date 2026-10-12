@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { defaultTheme, themeSchema, type Theme } from "../../../shared/schemas";
+import { accentForSurface, bestContrastText } from "../../../shared/theme";
 import { apiRequest } from "../lib/api";
 
 interface ThemeContextValue {
@@ -20,10 +21,16 @@ function hexToRgb(value: string): string | null {
 
 function applyTheme(theme: Theme): void {
   const root = document.documentElement;
-  const accent = hexToRgb(theme.accent);
-  const accentContrast = hexToRgb(theme.accentContrast);
+  const lightAccentHex = accentForSurface(theme.accent, "light") ?? theme.accent;
+  const darkAccentHex = accentForSurface(theme.accent, "dark") ?? theme.accent;
+  const accent = hexToRgb(lightAccentHex);
+  const darkAccent = hexToRgb(darkAccentHex);
+  const lightContrast = hexToRgb(bestContrastText(lightAccentHex) ?? theme.accentContrast);
+  const darkContrast = hexToRgb(bestContrastText(darkAccentHex) ?? theme.accentContrast);
 
   if (accent) root.style.setProperty("--accent", accent);
+  if (accent) root.style.setProperty("--accent-light", accent);
+  if (darkAccent) root.style.setProperty("--accent-dark", darkAccent);
   let themeMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (!themeMeta) {
     themeMeta = document.createElement("meta");
@@ -31,21 +38,11 @@ function applyTheme(theme: Theme): void {
     document.head.append(themeMeta);
   }
   themeMeta.content = theme.accent;
-  if (accentContrast) root.style.setProperty("--accent-contrast", accentContrast);
-  root.style.setProperty("--radius", theme.radius === "round" ? "18px" : "12px");
-  root.style.setProperty(
-    "--font-family",
-    theme.font === "inter"
-      ? "Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif"
-      : "-apple-system, BlinkMacSystemFont, SF Pro Display, system-ui, sans-serif"
-  );
+  if (lightContrast) root.style.setProperty("--accent-contrast-light", lightContrast);
+  if (darkContrast) root.style.setProperty("--accent-contrast-dark", darkContrast);
+  root.setAttribute("data-theme", theme.defaultMode === "auto" ? "auto" : theme.defaultMode);
   document.title = theme.appName;
 
-  if (theme.defaultMode === "auto") {
-    root.removeAttribute("data-color-mode");
-  } else {
-    root.setAttribute("data-color-mode", theme.defaultMode);
-  }
 }
 
 function cachedTheme(): Theme | null {

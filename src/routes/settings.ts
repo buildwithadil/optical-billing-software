@@ -1,7 +1,7 @@
 import { BlazeError, Router } from "blazefw";
 import type { Handler } from "blazefw";
 import { defaultTheme, generalSettingsSchema, catalogOptionsSchema, themeUpdateSchema } from "../../shared/schemas";
-import { bestContrastText } from "../../shared/theme";
+import { accentForSurface, bestContrastText } from "../../shared/theme";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
 import { parseJson } from "../lib/http";
@@ -30,7 +30,8 @@ const putTheme: Handler<Env> = async (req, res) => {
   if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
 
   const input = await parseJson(req, themeUpdateSchema);
-  const accentContrast = bestContrastText(input.accent);
+  const lightAccent = accentForSurface(input.accent, "light");
+  const accentContrast = lightAccent ? bestContrastText(lightAccent) : null;
   if (!accentContrast) {
     throw new BlazeError(422, "Choose an accent with readable contrast", {
       code: "THEME_CONTRAST_FAILED",

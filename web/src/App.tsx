@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useNavigate } from "react-router-dom";
+import { ChartNoAxesColumn, House, LogOut, Settings, Users } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { AdminCheckPage } from "./pages/AdminCheckPage";
 import { CustomerDetailPage } from "./pages/CustomerDetailPage";
@@ -17,18 +18,17 @@ import { BackupPage } from "./pages/BackupPage";
 import { InvoicePage } from "./pages/InvoicePage";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
 import { PwaStatus } from "./components/PwaStatus";
+import { Button } from "./components/ui";
 
 function AuthErrorPage() {
   const { error, retry } = useAuth();
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-5 text-text">
-      <section className="max-w-md rounded-token border border-border bg-surface p-7 text-center shadow-soft">
+      <section className="max-w-md rounded-token border border-rule bg-surface p-7 text-center">
         <h1 className="text-2xl font-semibold">Connection unavailable</h1>
         <p className="mt-3 text-sm leading-6 text-muted">{error ?? "Please try again."}</p>
-        <button className="mt-6 h-11 rounded-token bg-accent px-5 font-medium text-accent-contrast" onClick={retry} type="button">
-          Try again
-        </button>
+        <Button className="mt-6" variant="primary" onClick={retry} type="button">Try again</Button>
       </section>
     </main>
   );
@@ -75,31 +75,22 @@ function AppShell() {
     navigate("/login", { replace: true });
   }
 
+  const navItems = [
+    { to: "/", label: "Home", icon: House },
+    { to: "/reports", label: "Sales", icon: ChartNoAxesColumn },
+    { to: "/customers", label: "Customers", icon: Users },
+    ...(user?.role === "admin" ? [{ to: "/settings", label: "Settings", icon: Settings }] : [])
+  ];
   return (
-    <div className="min-h-screen bg-bg text-text">
-      <header className="border-b border-border bg-surface/80 backdrop-blur">
-        <div className="mx-auto flex min-h-16 max-w-5xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div>
-            <p className="font-semibold tracking-tight">{theme.appName}</p>
-            <p className="text-xs text-muted">{user?.name}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button className="h-11 rounded-token bg-accent px-4 text-sm font-medium text-accent-contrast" type="button" onClick={() => navigate("/sale/new")}>New sale</button>
-            <button className="h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" onClick={() => navigate("/customers")}>Customers</button>
-            <button className="h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" onClick={() => navigate("/reports")}>Reports</button>
-            {user?.role === "admin" ? <><button className="h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" onClick={() => navigate("/settings")}>Settings</button><button className="h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" onClick={() => navigate("/settings/backup")}>Backup</button></> : null}
-            <button
-              className="h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg disabled:opacity-60"
-              type="button"
-              disabled={isBusy}
-              onClick={() => void signOut()}
-            >
-              {isBusy ? "Signing out…" : "Sign out"}
-            </button>
-          </div>
-        </div>
-      </header>
-      <Outlet />
+    <div className="min-h-screen bg-bg text-fg">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-rule bg-bg px-5 py-6 lg:flex lg:flex-col">
+        <div className="px-3"><p className="font-display text-xl font-bold">{theme.appName}</p><p className="mt-1 text-sm text-muted">{user?.name}</p></div>
+        <nav className="mt-10 space-y-1" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-12 items-center gap-3 rounded-token px-3 text-sm font-semibold ${isActive ? "bg-fg text-bg" : "text-muted hover:bg-surface hover:text-fg"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
+        <div className="mt-auto border-t border-rule pt-4"><button className="flex min-h-12 w-full items-center gap-3 rounded-token px-3 text-sm font-semibold text-muted hover:bg-surface hover:text-fg disabled:opacity-40" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-5" />{isBusy ? "Signing out" : "Sign out"}</button></div>
+      </aside>
+      <header className="border-b border-rule bg-bg lg:pl-64"><div className="mx-auto flex min-h-16 max-w-[960px] items-center justify-between gap-4 px-5 sm:px-8"><div className="lg:hidden"><p className="font-display text-lg font-bold">{theme.appName}</p><p className="text-sm text-muted">{user?.name}</p></div><div className="ml-auto flex items-center gap-2"><button className="inline-flex min-h-11 items-center gap-2 rounded-token border border-rule px-3 text-sm font-semibold text-fg hover:bg-surface lg:hidden" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-4" />{isBusy ? "Signing out" : "Sign out"}</button></div></div></header>
+      <main className="pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pl-64 lg:pb-0"><Outlet /></main>
+      <nav className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "text-fg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
     </div>
   );
 }

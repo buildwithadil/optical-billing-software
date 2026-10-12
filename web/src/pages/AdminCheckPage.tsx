@@ -24,7 +24,7 @@ export function AdminCheckPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
-      <section className="rounded-token border border-border bg-surface/90 p-7 shadow-soft sm:p-10">
+      <section className="rounded-token border border-rule bg-surface p-7 sm:p-10">
         <p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">Permission check</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Admin route</h1>
         <p className="mt-4 text-sm leading-6 text-muted" aria-live="polite">

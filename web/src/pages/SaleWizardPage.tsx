@@ -10,6 +10,7 @@ import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { cacheSale, type SaleResponse } from "../lib/sales";
 import type { PrescriptionInput } from "../../../shared/rx";
+import { BottomBar, Button, EmptyState } from "../components/ui";
 
 type WizardStep = "customer" | "items" | "prescription" | "review" | "payment";
 
@@ -292,7 +293,7 @@ export function SaleWizardPage() {
   }
 
   if (loading || !draft || !selectedShop) {
-    return <main className="flex min-h-screen items-center justify-center bg-bg px-5 text-sm text-muted">{shops.length === 0 && !loading ? "No shop is assigned to this account." : "Preparing sale…"}</main>;
+    return <main className="flex min-h-screen items-center justify-center bg-bg px-5 text-sm text-muted">{shops.length === 0 && !loading ? "No shop is assigned to this account." : "Preparing sale"}</main>;
   }
   const activeDraft = draft;
   const visibleIndex = stepLabels.findIndex((item) => item.id === step);
@@ -318,11 +319,11 @@ export function SaleWizardPage() {
   }
 
   return (
-    <main className="min-h-screen bg-bg pb-28 text-text">
-      <header className="sticky top-0 z-20 border-b border-border bg-surface/90 backdrop-blur">
+    <main className="min-h-screen bg-bg pb-28 text-fg">
+      <header className="sticky top-0 z-20 border-b border-rule bg-bg">
         <div className="mx-auto flex min-h-16 max-w-4xl items-center justify-between gap-4 px-5 sm:px-8">
-          <div><p className="text-sm font-medium text-muted">New sale</p><p className="font-semibold">{selectedShop.name}</p><p className={`mt-1 text-xs ${online ? "text-success" : "text-danger"}`} aria-live="polite">{online ? "Online" : "Offline — draft is saved on this device"}</p></div>
-          <button className="min-h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" onClick={() => navigate("/")}>Exit</button>
+          <div><p className="text-sm text-muted">New sale</p><p className="font-display font-bold">{selectedShop.name}</p><p className={`mt-1 text-xs ${online ? "text-muted" : "text-danger"}`} aria-live="polite">{online ? "Online" : "No connection. The draft is saved on this device."}</p></div>
+          <Button variant="secondary" type="button" onClick={() => navigate("/")}>Exit</Button>
         </div>
       </header>
 
@@ -331,7 +332,7 @@ export function SaleWizardPage() {
           {stepLabels.map((item, index) => (
             <button
               key={item.id}
-              className={`rounded-token px-2 py-3 text-center text-xs font-medium ${index <= visibleIndex ? "bg-accent/10 text-accent" : "bg-surface text-muted"}`}
+              className={`rounded-token border border-rule px-2 py-3 text-center text-xs font-semibold ${index <= visibleIndex ? "bg-fg text-bg" : "bg-surface text-muted"}`}
               type="button"
               onClick={() => index <= visibleIndex ? setStep(item.id) : undefined}
             >
@@ -341,16 +342,16 @@ export function SaleWizardPage() {
         </div>
 
         {shops.length > 1 ? (
-          <label className="mt-6 block text-sm font-medium">Shop
-            <select className="mt-2 h-11 w-full rounded-token border border-border bg-surface px-3" value={draft.shop_id} onChange={(event) => updateDraft((current) => ({ ...current, shop_id: event.target.value }))}>
+          <label className="mt-6 block text-sm font-medium text-fg">Shop
+            <select className="mt-2 h-12 w-full rounded-token border border-rule bg-surface px-3 text-base" value={draft.shop_id} onChange={(event) => updateDraft((current) => ({ ...current, shop_id: event.target.value }))}>
               {shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
             </select>
           </label>
         ) : null}
 
         {step === "customer" ? (
-          <section className="mt-8 rounded-token border border-border bg-surface p-6 shadow-soft">
-            <h1 className="text-2xl font-semibold tracking-tight">Who is this sale for?</h1>
+          <section className="mt-8 rounded-token border border-rule bg-surface p-6">
+            <p className="text-sm text-muted">Step {visibleIndex + 1} of 5</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1>
             <p className="mt-2 text-sm text-muted">Search an existing customer or add one with two fields.</p>
             <div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div>
           </section>
@@ -374,10 +375,10 @@ export function SaleWizardPage() {
         ) : null}
 
         {step === "prescription" ? (
-          <section className="mt-8 rounded-token border border-border bg-surface p-6 shadow-soft">
+          <section className="mt-8 rounded-token border border-rule bg-surface p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div><h1 className="text-2xl font-semibold tracking-tight">Prescription</h1><p className="mt-2 text-sm text-muted">{requiresPrescription ? "A selected item needs this prescription." : "Optional for this sale. Existing records stay immutable."}</p></div>
-              <button className="min-h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()}>{prescriptionBusy ? "Loading…" : "Use last prescription"}</button>
+              <div><p className="text-sm text-muted">Step {visibleIndex + 1} of 5</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Prescription</h1><p className="mt-2 text-sm text-muted">{requiresPrescription ? "A selected item needs this prescription." : "Optional for this sale. Existing records stay immutable."}</p></div>
+              <Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button>
             </div>
             <div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div>
           </section>
@@ -386,8 +387,8 @@ export function SaleWizardPage() {
         {step === "review" ? <ReviewStep draft={draft} shop={selectedShop} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /> : null}
 
         {step === "payment" && totals ? (
-          <section className="mt-8 rounded-token border border-border bg-surface p-6 shadow-soft">
-            <h1 className="text-2xl font-semibold tracking-tight">Payment</h1>
+          <section className="mt-8 rounded-token border border-rule bg-surface p-6">
+            <p className="text-sm text-muted">Step {visibleIndex + 1} of 5</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1>
             <p className="mt-2 text-sm leading-6 text-muted">Confirm cash or UPI only after the payment is received. You can also save this sale unpaid.</p>
             <PaymentPanel
               shop={selectedShop}
@@ -412,15 +413,7 @@ export function SaleWizardPage() {
         </div>
       ) : null}
 
-      <div className="fixed bottom-0 left-0 right-0 z-20 border-t border-border bg-surface/90 px-5 py-4 shadow-soft backdrop-blur">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4">
-          <div><p className="text-xs text-muted">{totals ? `${totals.lines.length} item${totals.lines.length === 1 ? "" : "s"}` : "Sale total"}</p><p className="text-xl font-semibold">{totals ? formatINR(totals.total_paise) : "—"}</p></div>
-          <div className="flex gap-2">
-            <button className="min-h-12 rounded-token border border-border px-5 text-sm font-medium hover:bg-bg" type="button" disabled={visibleIndex === 0 || saving} onClick={() => setStep(stepLabels[Math.max(0, visibleIndex - 1)].id)}>Back</button>
-            {step === "payment" ? <button className="min-h-12 rounded-token bg-accent px-5 text-sm font-medium text-accent-contrast disabled:opacity-60" type="button" disabled={saving || !totals || paymentPending} onClick={() => void saveSale()}>{saving ? "Saving…" : paymentPending ? "Retry payment above" : "Save as unpaid"}</button> : <button className="min-h-12 rounded-token bg-accent px-5 text-sm font-medium text-accent-contrast disabled:opacity-60" type="button" disabled={saving || (step === "review" && !totals)} onClick={next}>{saving ? "Saving…" : "Continue"}</button>}
-          </div>
-        </div>
-      </div>
+       <BottomBar label={totals ? `${totals.lines.length} item${totals.lines.length === 1 ? "" : "s"}` : "Sale total"} value={totals ? formatINR(totals.total_paise) : "—"} action={<div className="flex gap-2"><Button variant="secondary" type="button" disabled={visibleIndex === 0 || saving} onClick={() => setStep(stepLabels[Math.max(0, visibleIndex - 1)].id)}>Back</Button>{step === "payment" ? <Button variant="primary" type="button" disabled={saving || !totals || paymentPending} onClick={() => void saveSale()} loading={saving}>{paymentPending ? "Retry payment above" : "Save as unpaid"}</Button> : <Button variant="primary" type="button" disabled={saving || (step === "review" && !totals)} onClick={next} loading={saving}>Continue</Button>}</div>} />
     </main>
   );
 }
@@ -462,27 +455,27 @@ function ItemsStep({
     const category = categories.find((candidate) => candidate.id === product.category_id);
     if (category?.kind !== "lens") return null;
     const groups: Array<[string, string, string[]]> = [["Lens type", "lens_type", options.lensTypes], ["Index", "index", options.indexes], ["Coating", "coating", options.coatings]];
-    return <div className="mt-4 space-y-3 rounded-token border border-border bg-bg/50 p-4"><p className="text-sm font-medium">Lens details</p>{groups.map(([label, key, values]) => <div key={key}><p className="text-xs text-muted">{label}</p><div className="mt-2 flex flex-wrap gap-2">{values.map((value) => <button key={value} className={`rounded-full border px-3 py-2 text-xs ${item.details[key] === value ? "border-accent bg-accent/10 text-accent" : "border-border hover:border-accent hover:text-accent"}`} type="button" onClick={() => toggleDetail(item, key, value)}>{value}</button>)}</div></div>)}</div>;
+    return <div className="mt-4 space-y-3 rounded-token border border-rule bg-surface p-4"><p className="text-sm font-medium">Lens details</p>{groups.map(([label, key, values]) => <div key={key}><p className="text-[13px] text-muted">{label}</p><div className="mt-2 flex flex-wrap gap-2">{values.map((value) => <button key={value} className={`rounded-sm border px-3 py-2 text-xs ${item.details[key] === value ? "border-fg bg-fg text-bg" : "border-rule text-fg hover:bg-surface"}`} type="button" onClick={() => toggleDetail(item, key, value)}>{value}</button>)}</div></div>)}</div>;
   }
 
   return (
-    <section className="mt-8 rounded-token border border-border bg-surface p-6 shadow-soft">
+    <section className="mt-8 rounded-token border border-rule bg-surface p-6">
       <h1 className="text-2xl font-semibold tracking-tight">Add items</h1>
       <p className="mt-2 text-sm text-muted">Choose a category, product, and quantity. Prices come from the server catalog.</p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium">Category<select className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-3" value={selectedCategoryId} onChange={(event) => { setSelectedCategoryId(event.target.value); setSelectedProductId(""); }}>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
         <label className="text-sm font-medium">Product<select className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-3" value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)}><option value="">Choose product</option>{selectedProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · {formatINR(product.default_price_paise)}</option>)}</select></label>
       </div>
-      <button className="mt-4 min-h-11 rounded-token bg-accent px-4 text-sm font-medium text-accent-contrast disabled:opacity-50" type="button" disabled={!selectedProductId} onClick={addItem}>Add item</button>
+       <Button className="mt-4" variant="secondary" type="button" disabled={!selectedProductId} onClick={addItem}>Add item</Button>
 
       <div className="mt-6 space-y-4">
-        {items.length === 0 ? <p className="rounded-token border border-dashed border-border p-5 text-sm text-muted">No items yet.</p> : items.map((item) => {
+         {items.length === 0 ? <EmptyState title="No items yet" description="Choose a product to add it to this sale." /> : items.map((item) => {
           const product = products.find((candidate) => candidate.id === item.product_id);
           if (!product) return null;
           return <article className="rounded-token border border-border bg-bg/40 p-4" key={item.product_id}><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="font-medium">{product.name}</p><p className="mt-1 text-sm text-muted">{formatINR(product.default_price_paise)} each</p></div><button className="text-sm font-medium text-danger" type="button" onClick={() => removeItem(item.product_id)}>Remove</button></div><div className="mt-4 flex items-center gap-3"><label className="text-sm font-medium">Qty<input className="ml-2 h-11 w-20 rounded-token border border-border bg-surface px-3 text-center" type="number" min="1" max="10000" inputMode="numeric" value={item.qty} onChange={(event) => updateItem(item.product_id, { qty: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value) || 1))) })} /></label><span className="ml-auto font-semibold">{formatINR(product.default_price_paise * item.qty)}</span></div>{detailsFor(product, item)}</article>;
         })}
       </div>
-      <button className="mt-6 min-h-11 rounded-token border border-border px-4 text-sm font-medium hover:bg-bg" type="button" onClick={onOpenPrescription}>Add prescription anyway</button>
+       <Button className="mt-6" variant="ghost" type="button" onClick={onOpenPrescription}>Add prescription anyway</Button>
     </section>
   );
 }

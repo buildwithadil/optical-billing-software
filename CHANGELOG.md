@@ -9,3 +9,4 @@
 - `v0.7.0-p7` — Snapshot invoices, print layouts, PDF printing, WhatsApp sharing, and offline invoice access.
 - `v0.8.0-p8` — Day reports, CSV export, PWA shell, offline tolerance, and interface polish.
 - `v0.9.0-p9` — Security and production hardening, route matrix, validation limits, session revocation, and CSP.
+- `v1.0.0-ui` — UI redesign with token-based themes, self-hosted fonts, responsive navigation, shared components, and polished POS screens.
