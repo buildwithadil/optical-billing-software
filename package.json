@@ -1,0 +1,39 @@
+{
+  "name": "optical-pos",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite --config web/vite.config.mjs --host 127.0.0.1 --port 5173",
+    "dev:worker": "wrangler dev --config wrangler.toml",
+    "build": "npm run build:web && wrangler deploy --dry-run",
+    "build:web": "tailwindcss -c tailwind.config.cjs -i ./web/src/styles/input.css -o ./web/src/styles/tailwind.css && vite build --config web/vite.config.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:seed:local": "wrangler d1 execute DB --local --file=scripts/seed.sql",
+    "db:seed:auth:local": "wrangler d1 execute DB --local --file=scripts/seed-auth.sql",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "blazefw": "^1.0.2",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "react-router-dom": "^7.18.4",
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261011.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4",
+    "vitest": "^5.0.3",
+    "wrangler": "^4.149.0"
+  }
+}
