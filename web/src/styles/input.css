@@ -104,6 +104,8 @@
 }
 
 @layer components {
+  .upi-qr-panel { padding: 20px 0; }
+  .upi-qr-tile { width: min(100%, 340px); padding: 16px; border: 1px solid rgb(var(--rule)); border-radius: var(--radius-lg); background: white; color: black; }
   .skeleton { background: rgb(var(--surface)); opacity: .62; animation: skeleton-pulse 1.4s ease-in-out infinite; }
   .online-indicator { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 50; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgb(var(--rule)); border-radius: 999px; padding: 5px 9px; background: rgb(var(--surface)); color: rgb(var(--muted)); font-size: 11px; }
   .online-dot { width: 7px; height: 7px; border-radius: 999px; background: rgb(var(--success)); }
