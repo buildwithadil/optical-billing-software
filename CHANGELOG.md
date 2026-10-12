@@ -1,0 +1,11 @@
+# Changelog
+
+- `v0.1.0-p1` — Scaffold, schema, deploy skeleton, worker health endpoint, and base web shell.
+- `v0.2.0-p2` — Cookie sessions, authentication, roles, login throttling, and CSRF protection.
+- `v0.3.0-p3` — Shops, users, catalog, theme, tax, and admin settings.
+- `v0.4.0-p4` — Shared customers and immutable prescriptions.
+- `v0.5.0-p5` — Server-authoritative sales, totals, GST, snapshots, and invoice numbering.
+- `v0.6.0-p6` — Payments, advance/balance collection, refunds, cancellation, reports dues, and UPI QR.
+- `v0.7.0-p7` — Snapshot invoices, print layouts, PDF printing, WhatsApp sharing, and offline invoice access.
+- `v0.8.0-p8` — Day reports, CSV export, PWA shell, offline tolerance, and interface polish.
+- `v0.9.0-p9` — Security and production hardening, route matrix, validation limits, session revocation, and CSP.
