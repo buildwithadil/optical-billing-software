@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTheme } from "../theme/ThemeProvider";
 import { useAuth } from "../auth/AuthContext";
+import { Button, Input } from "../components/ui";
 
 export function SetupPage() {
   const { theme } = useTheme();
@@ -38,7 +39,7 @@ export function SetupPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-5 py-10 text-text">
-      <section className="w-full max-w-md rounded-token border border-border bg-surface/95 p-7 shadow-soft sm:p-10">
+      <section className="w-full max-w-md rounded-token border border-rule bg-surface p-7 sm:p-10">
         <div className="mb-8">
           <p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">{theme.appName}</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">Set up your workspace</h1>
@@ -46,72 +47,11 @@ export function SetupPage() {
         </div>
 
         <form className="space-y-4" onSubmit={submit}>
-          <div>
-            <label className="text-sm font-medium" htmlFor="setup-name">Your name</label>
-            <input
-              id="setup-name"
-              className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-4 text-text"
-              autoComplete="name"
-              required
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="text-sm font-medium" htmlFor="setup-username">Username</label>
-            <input
-              id="setup-username"
-              className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-4 text-text"
-              autoComplete="username"
-              autoCapitalize="none"
-              required
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="text-sm font-medium" htmlFor="setup-password">Admin password</label>
-            <input
-              id="setup-password"
-              className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-4 text-text"
-              type="password"
-              autoComplete="new-password"
-              minLength={10}
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-            <p className="mt-2 text-xs text-muted">At least 10 characters.</p>
-          </div>
-
-          <div>
-            <label className="text-sm font-medium" htmlFor="setup-confirm-password">Confirm password</label>
-            <input
-              id="setup-confirm-password"
-              className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-4 text-text"
-              type="password"
-              autoComplete="new-password"
-              minLength={10}
-              required
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-            />
-          </div>
-
-          <div>
-            <label className="text-sm font-medium" htmlFor="setup-token">Setup token</label>
-            <input
-              id="setup-token"
-              className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-4 font-mono text-sm text-text"
-              type="password"
-              autoComplete="off"
-              required
-              value={setupToken}
-              onChange={(event) => setSetupToken(event.target.value)}
-            />
-          </div>
+          <Input id="setup-name" label="Your name" autoComplete="name" required value={name} onChange={(event) => setName(event.target.value)} />
+          <Input id="setup-username" label="Username" autoComplete="username" autoCapitalize="none" required value={username} onChange={(event) => setUsername(event.target.value)} />
+          <Input id="setup-password" label="Admin password" type="password" autoComplete="new-password" minLength={10} required value={password} onChange={(event) => setPassword(event.target.value)} hint="At least 10 characters." />
+          <Input id="setup-confirm-password" label="Confirm password" type="password" autoComplete="new-password" minLength={10} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+          <Input id="setup-token" label="Setup token" type="password" autoComplete="off" required value={setupToken} onChange={(event) => setSetupToken(event.target.value)} className="font-mono" />
 
           {visibleError ? (
             <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
@@ -119,13 +59,7 @@ export function SetupPage() {
             </p>
           ) : null}
 
-          <button
-            className="h-12 w-full rounded-token bg-accent px-4 font-medium text-accent-contrast transition hover:bg-accent/90 disabled:cursor-wait disabled:opacity-60"
-            type="submit"
-            disabled={isBusy}
-          >
-            {isBusy ? "Creating workspace…" : "Create workspace"}
-          </button>
+          <Button className="w-full" type="submit" variant="primary" loading={isBusy}>Create workspace</Button>
         </form>
       </section>
     </main>
