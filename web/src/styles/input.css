@@ -243,9 +243,9 @@
   .invoice-page[data-paper-size="THERMAL80"] .invoice-payment-row strong { display: block; text-align: right; }
 
   @media print {
-    html, body { background: rgb(var(--surface)) !important; }
+    html, body { background: white !important; color: black !important; }
     body { min-width: 0; }
-    .invoice-screen { padding: 0; background: rgb(var(--surface)); }
+    .invoice-screen { padding: 0; background: white; color: black; }
     .invoice-toolbar, .no-print { display: none !important; }
     .invoice-page { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
     .invoice-page[data-paper-size="THERMAL80"] { width: 72mm; padding: 0; font-size: 8pt; }

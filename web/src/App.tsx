@@ -25,7 +25,7 @@ function AuthErrorPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-5 text-text">
-      <section className="max-w-md rounded-token border border-border bg-surface p-7 text-center shadow-soft">
+      <section className="max-w-md rounded-token border border-rule bg-surface p-7 text-center">
         <h1 className="text-2xl font-semibold">Connection unavailable</h1>
         <p className="mt-3 text-sm leading-6 text-muted">{error ?? "Please try again."}</p>
         <Button className="mt-6" variant="primary" onClick={retry} type="button">Try again</Button>

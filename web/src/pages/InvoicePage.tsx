@@ -40,7 +40,7 @@ export function InvoicePage() {
   if (error || !sale) return <main className="flex min-h-screen items-center justify-center bg-bg px-5"><section className="max-w-md rounded-token border border-danger/30 bg-surface p-7 text-center"><p className="text-sm text-danger">{error ?? "Invoice not found"}</p><button className="mt-5 min-h-11 rounded-token border border-border px-4 text-sm font-medium" type="button" onClick={() => navigate(-1)}>Go back</button></section></main>;
 
   return <>
-    {offlineCopy ? <div className="no-print fixed left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-medium text-muted shadow-soft">Offline copy · values are from the saved sale snapshot</div> : null}
+    {offlineCopy ? <div className="no-print fixed left-1/2 top-3 z-30 -translate-x-1/2 rounded-full border border-rule bg-surface px-4 py-2 text-xs font-medium text-muted">Offline copy · values are from the saved sale snapshot</div> : null}
     <Invoice sale={sale} onBack={() => navigate(-1)} onNewSale={() => navigate("/sale/new")} />
   </>;
 }
