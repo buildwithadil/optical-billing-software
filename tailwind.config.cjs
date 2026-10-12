@@ -26,11 +26,6 @@ module.exports = {
         sans: ["var(--font-body)"],
         display: ["var(--font-display)"]
       },
-      boxShadow: {
-        none: "none",
-        sm: "none",
-        soft: "none"
-      }
     }
   },
   plugins: []

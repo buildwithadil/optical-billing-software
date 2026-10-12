@@ -120,8 +120,6 @@
 @layer utilities {
   .bg-black\/30 { background-color: rgb(var(--fg) / 0.5); }
   .text-white { color: rgb(var(--danger-contrast)); }
-  .shadow-sm, .shadow-soft, .hover\:shadow-soft:hover { box-shadow: none !important; }
-  .backdrop-blur { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 }
 
 @layer components {
@@ -172,7 +170,6 @@
     font-family: var(--font-body);
     font-size: 10pt;
     line-height: 1.35;
-    box-shadow: none;
   }
 
   .invoice-page[data-paper-size="THERMAL80"] {
@@ -247,7 +244,7 @@
     body { min-width: 0; }
     .invoice-screen { padding: 0; background: white; color: black; }
     .invoice-toolbar, .no-print { display: none !important; }
-    .invoice-page { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; box-shadow: none; }
+    .invoice-page { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; }
     .invoice-page[data-paper-size="THERMAL80"] { width: 72mm; padding: 0; font-size: 8pt; }
     .invoice-page[data-paper-size="THERMAL80"] .invoice-logo { width: 36px; height: 36px; }
     .invoice-page[data-paper-size="THERMAL80"] .invoice-shop-name { font-size: 13pt; }
