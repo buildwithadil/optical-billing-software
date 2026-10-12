@@ -8,28 +8,28 @@ module.exports = {
         "accent-contrast": "rgb(var(--accent-contrast) / <alpha-value>)",
         bg: "rgb(var(--bg) / <alpha-value>)",
         surface: "rgb(var(--surface) / <alpha-value>)",
-        text: "rgb(var(--text) / <alpha-value>)",
+        fg: "rgb(var(--fg) / <alpha-value>)",
+        text: "rgb(var(--fg) / <alpha-value>)",
         muted: "rgb(var(--muted) / <alpha-value>)",
-        border: "rgb(var(--border) / <alpha-value>)",
+        rule: "rgb(var(--rule) / <alpha-value>)",
+        border: "rgb(var(--rule) / <alpha-value>)",
         danger: "rgb(var(--danger) / <alpha-value>)",
         "danger-contrast": "rgb(var(--danger-contrast) / <alpha-value>)",
-        success: "rgb(var(--success) / <alpha-value>)"
+        success: "rgb(var(--fg) / <alpha-value>)"
       },
       borderRadius: {
-        token: "var(--radius)"
+        sm: "var(--radius-sm)",
+        token: "var(--radius)",
+        lg: "var(--radius-lg)"
       },
       fontFamily: {
-        sans: [
-          "-apple-system",
-          "BlinkMacSystemFont",
-          "SF Pro Display",
-          "Inter",
-          "system-ui",
-          "sans-serif"
-        ]
+        sans: ["var(--font-body)"],
+        display: ["var(--font-display)"]
       },
       boxShadow: {
-        soft: "0 18px 50px rgb(var(--text) / 0.08)"
+        none: "none",
+        sm: "none",
+        soft: "none"
       }
     }
   },

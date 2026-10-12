@@ -1,6 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import "@fontsource-variable/inter/wght.css";
 import App from "./App";
+import "./styles/fonts.css";
 import "./styles/tailwind.css";
 
 if ("serviceWorker" in navigator) {

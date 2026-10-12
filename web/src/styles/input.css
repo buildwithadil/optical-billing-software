@@ -4,44 +4,65 @@
 
 @layer base {
   :root {
-    --accent: 37 99 235;
-    --accent-contrast: 255 255 255;
-    --radius: 14px;
-    --bg: 248 250 252;
-    --surface: 255 255 255;
-    --text: 15 23 42;
-    --muted: 100 116 139;
-    --border: 226 232 240;
-    --danger: 220 38 38;
+    --bg: 255 255 255;
+    --surface: 247 247 248;
+    --fg: 10 10 11;
+    --muted: 82 82 91;
+    --rule: 232 232 234;
+    --accent-light: 15 118 110;
+    --accent-dark: 45 212 191;
+    --accent: var(--accent-light);
+    --accent-contrast-light: 255 255 255;
+    --accent-contrast-dark: 10 10 11;
+    --accent-contrast: var(--accent-contrast-light);
+    --danger: 185 28 28;
     --danger-contrast: 255 255 255;
-    --success: 22 163 74;
-    --font-family: -apple-system, BlinkMacSystemFont, SF Pro Display, system-ui, sans-serif;
+    --text: var(--fg);
+    --border: var(--rule);
+    --success: var(--fg);
+    --radius-sm: 8px;
+    --radius: 12px;
+    --radius-lg: 16px;
+    --font-body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-display: "Satoshi", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
     color-scheme: light;
   }
 
   @media (prefers-color-scheme: dark) {
-    :root:not([data-color-mode="light"]):not([data-color-mode="dark"]) {
-      --bg: 15 23 42;
-      --surface: 30 41 59;
-      --text: 241 245 249;
-      --muted: 148 163 184;
-      --border: 51 65 85;
+    :root:not([data-theme="light"]):not([data-theme="dark"]) {
+      --bg: 10 10 11;
+      --surface: 19 19 22;
+      --fg: 250 250 250;
+      --muted: 161 161 170;
+      --rule: 38 38 43;
+      --accent: var(--accent-dark);
+      --accent-contrast: var(--accent-contrast-dark);
+      --danger: 248 113 113;
+      --text: var(--fg);
+      --border: var(--rule);
       --danger-contrast: 255 255 255;
       color-scheme: dark;
     }
   }
 
-  :root[data-color-mode="dark"] {
-    --bg: 15 23 42;
-    --surface: 30 41 59;
-    --text: 241 245 249;
-    --muted: 148 163 184;
-    --border: 51 65 85;
+  :root[data-theme="dark"] {
+    --bg: 10 10 11;
+    --surface: 19 19 22;
+    --fg: 250 250 250;
+    --muted: 161 161 170;
+    --rule: 38 38 43;
+    --accent: var(--accent-dark);
+    --accent-contrast: var(--accent-contrast-dark);
+    --danger: 248 113 113;
+    --text: var(--fg);
+    --border: var(--rule);
     --danger-contrast: 255 255 255;
     color-scheme: dark;
   }
 
-  :root[data-color-mode="light"] {
+  :root[data-theme="light"] {
+    --accent: var(--accent-light);
+    --accent-contrast: var(--accent-contrast-light);
     color-scheme: light;
   }
 
@@ -51,9 +72,15 @@
 
   body {
     @apply m-0 min-w-[320px] bg-bg font-sans antialiased;
-    color: rgb(var(--text));
-    font-family: var(--font-family);
+    color: rgb(var(--fg));
+    font-family: var(--font-body);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
   }
+
+  h1, h2, h3, h4, h5, h6 { font-family: var(--font-display); letter-spacing: -0.02em; }
+  input, textarea, select { font-size: 16px; }
+  input[type="number"], [data-money], [data-prescription-value] { font-variant-numeric: tabular-nums; }
 
   button,
   input,
@@ -63,7 +90,7 @@
   }
 
   :focus-visible {
-    @apply outline-none ring-2 ring-accent ring-offset-2;
+    @apply outline-none ring-2 ring-fg ring-offset-2;
     --tw-ring-offset-color: rgb(var(--surface));
   }
 
@@ -77,18 +104,20 @@
 }
 
 @layer components {
-  .skeleton { background: linear-gradient(90deg, rgb(var(--border) / .4), rgb(var(--surface)), rgb(var(--border) / .4)); background-size: 200% 100%; animation: skeleton-pulse 1.4s ease-in-out infinite; }
-  .online-indicator { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 50; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgb(var(--border)); border-radius: 999px; padding: 5px 9px; background: rgb(var(--surface) / .94); color: rgb(var(--muted)); font-size: 11px; box-shadow: 0 8px 20px rgb(var(--text) / .08); }
+  .skeleton { background: rgb(var(--surface)); opacity: .62; animation: skeleton-pulse 1.4s ease-in-out infinite; }
+  .online-indicator { position: fixed; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 50; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgb(var(--rule)); border-radius: 999px; padding: 5px 9px; background: rgb(var(--surface)); color: rgb(var(--muted)); font-size: 11px; }
   .online-dot { width: 7px; height: 7px; border-radius: 999px; background: rgb(var(--success)); }
   .online-indicator.offline .online-dot { background: rgb(var(--danger)); }
-  .update-prompt { position: fixed; left: 50%; top: 12px; z-index: 60; display: flex; align-items: center; gap: 12px; transform: translateX(-50%); border: 1px solid rgb(var(--border)); border-radius: var(--radius); padding: 8px 10px 8px 14px; background: rgb(var(--surface)); box-shadow: 0 12px 30px rgb(var(--text) / .12); font-size: 13px; }
+  .update-prompt { position: fixed; left: 50%; top: 12px; z-index: 60; display: flex; align-items: center; gap: 12px; transform: translateX(-50%); border: 1px solid rgb(var(--rule)); border-radius: var(--radius); padding: 8px 10px 8px 14px; background: rgb(var(--surface)); font-size: 13px; }
   .update-prompt button { min-height: 34px; border: 0; border-radius: 8px; padding: 0 11px; background: rgb(var(--accent)); color: rgb(var(--accent-contrast)); font-weight: 600; }
-  @keyframes skeleton-pulse { 0%, 100% { background-position: 200% 0; } 50% { background-position: 0 0; } }
+  @keyframes skeleton-pulse { 0%, 100% { opacity: .48; } 50% { opacity: .78; } }
 }
 
 @layer utilities {
-  .bg-black\/30 { background-color: rgb(var(--text) / 0.3); }
+  .bg-black\/30 { background-color: rgb(var(--fg) / 0.5); }
   .text-white { color: rgb(var(--danger-contrast)); }
+  .shadow-sm, .shadow-soft, .hover\:shadow-soft:hover { box-shadow: none !important; }
+  .backdrop-blur { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 }
 
 @layer components {
@@ -139,7 +168,7 @@
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif;
     font-size: 10pt;
     line-height: 1.35;
-    box-shadow: 0 18px 50px rgb(var(--text) / 0.12);
+    box-shadow: none;
   }
 
   .invoice-page[data-paper-size="THERMAL80"] {
