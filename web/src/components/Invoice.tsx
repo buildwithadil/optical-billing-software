@@ -3,6 +3,7 @@ import { formatINR } from "../../../shared/money";
 import { formatAxis, formatRxValue } from "../../../shared/rx";
 import { bestContrastText } from "../../../shared/theme";
 import type { SaleResponse } from "../lib/sales";
+import { Button } from "./ui";
 
 interface InvoiceProps {
   sale: SaleResponse;
@@ -85,11 +86,11 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
     <style>{`@media print { @page { size: ${shop.paper_size === "THERMAL80" ? "80mm auto" : "A4"}; margin: ${shop.paper_size === "THERMAL80" ? "4mm" : "10mm"}; } }`}</style>
     <main className="invoice-screen">
       <div className="invoice-toolbar no-print">
-        <button className="invoice-control invoice-control-secondary" type="button" onClick={onBack}>← Back</button>
+         <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onBack}>← Back</Button>
         <div className="invoice-control-group">
-          <button className="invoice-control invoice-control-primary" type="button" onClick={() => window.print()}>Print / Save PDF</button>
+           <Button className="invoice-control invoice-control-primary" variant="primary" size="sm" type="button" onClick={() => window.print()}>Print / Save PDF</Button>
           <a className="invoice-control invoice-control-secondary" href={whatsappHref(sale)} target="_blank" rel="noreferrer">WhatsApp</a>
-          <button className="invoice-control invoice-control-secondary" type="button" onClick={onNewSale}>New sale</button>
+           <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onNewSale}>New sale</Button>
         </div>
       </div>
 
