@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prescriptionInputSchema } from "./rx";
-import { hasAccessibleAccent } from "./theme";
+import { hasAccessibleAccent, hasThemeAccentContrast } from "./theme";
 
 export { prescriptionInputSchema } from "./rx";
 
@@ -101,7 +101,7 @@ export const imageDataUrlSchema = z
 
 export const themeUpdateSchema = z.object({
   appName: z.string().trim().min(1).max(120),
-  accent: hexColorSchema,
+  accent: hexColorSchema.refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode"),
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
