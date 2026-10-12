@@ -359,7 +359,7 @@ function UsersSection({ users, shops, onChange, notify }: { users: AdminUser[]; 
           <article key={user.id} className="rounded-token border border-border bg-surface p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div><h3 className="font-medium">{user.name}</h3><p className="mt-1 text-sm text-muted">@{user.username} · {user.role}</p></div>
-              <span className={`rounded-full px-3 py-1 text-xs font-medium ${user.active ? "bg-success/10 text-success" : "bg-muted/15 text-muted"}`}>{user.active ? "Active" : "Inactive"}</span>
+              <span className="rounded-sm border border-rule px-2 py-1 text-xs font-medium text-muted">{user.active ? "Active" : "Inactive"}</span>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               {user.role === "shopkeeper" ? shops.map((shop) => <label key={shop.id} className="flex items-center gap-2 rounded-full border border-border px-3 py-2 text-xs"><input type="checkbox" checked={user.shop_ids.includes(shop.id)} onChange={(event) => void assign(user, event.target.checked ? [...user.shop_ids, shop.id] : user.shop_ids.filter((id) => id !== shop.id))} />{shop.name}</label>) : <span className="text-xs text-muted">All shops</span>}

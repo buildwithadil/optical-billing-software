@@ -455,7 +455,7 @@ function ItemsStep({
     const category = categories.find((candidate) => candidate.id === product.category_id);
     if (category?.kind !== "lens") return null;
     const groups: Array<[string, string, string[]]> = [["Lens type", "lens_type", options.lensTypes], ["Index", "index", options.indexes], ["Coating", "coating", options.coatings]];
-    return <div className="mt-4 space-y-3 rounded-token border border-border bg-bg/50 p-4"><p className="text-sm font-medium">Lens details</p>{groups.map(([label, key, values]) => <div key={key}><p className="text-xs text-muted">{label}</p><div className="mt-2 flex flex-wrap gap-2">{values.map((value) => <button key={value} className={`rounded-full border px-3 py-2 text-xs ${item.details[key] === value ? "border-accent bg-accent/10 text-accent" : "border-border hover:border-accent hover:text-accent"}`} type="button" onClick={() => toggleDetail(item, key, value)}>{value}</button>)}</div></div>)}</div>;
+    return <div className="mt-4 space-y-3 rounded-token border border-rule bg-surface p-4"><p className="text-sm font-medium">Lens details</p>{groups.map(([label, key, values]) => <div key={key}><p className="text-[13px] text-muted">{label}</p><div className="mt-2 flex flex-wrap gap-2">{values.map((value) => <button key={value} className={`rounded-sm border px-3 py-2 text-xs ${item.details[key] === value ? "border-fg bg-fg text-bg" : "border-rule text-fg hover:bg-surface"}`} type="button" onClick={() => toggleDetail(item, key, value)}>{value}</button>)}</div></div>)}</div>;
   }
 
   return (
