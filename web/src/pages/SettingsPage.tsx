@@ -21,7 +21,7 @@ import {
   type Theme,
   type ThemeUpdate
 } from "../../../shared/schemas";
-import { bestContrastText, contrastRatio } from "../../../shared/theme";
+import { accentForSurface, bestContrastText, hasThemeAccentContrast } from "../../../shared/theme";
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useTheme } from "../theme/ThemeProvider";
 import { useNavigate } from "react-router-dom";
@@ -443,15 +443,16 @@ function BrandingSection({ theme, onSaved, notify }: { theme: Theme; onSaved: (t
   const [draft, setDraft] = useState<ThemeUpdate>({ appName: theme.appName, accent: theme.accent, radius: theme.radius, font: theme.font, defaultMode: theme.defaultMode, logoDataUrl: theme.logoDataUrl });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const foreground = bestContrastText(draft.accent);
-  const ratio = foreground ? contrastRatio(draft.accent, foreground) : null;
+  const lightAccent = accentForSurface(draft.accent, "light");
+  const darkAccent = accentForSurface(draft.accent, "dark");
+  const themeContrast = hasThemeAccentContrast(draft.accent);
 
   useEffect(() => { setDraft({ appName: theme.appName, accent: theme.accent, radius: theme.radius, font: theme.font, defaultMode: theme.defaultMode, logoDataUrl: theme.logoDataUrl }); }, [theme]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(null);
     try {
-      if (!foreground) throw new Error("Choose an accent that meets WCAG AA contrast");
+       if (!themeContrast) throw new Error("Choose an accent that meets WCAG AA contrast in light and dark mode");
       const result = themeSchema.parse(await jsonRequest<unknown>("/api/settings/theme", "PUT", draft));
       onSaved(result); notify("Branding saved");
     } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); }
@@ -459,11 +460,11 @@ function BrandingSection({ theme, onSaved, notify }: { theme: Theme; onSaved: (t
 
   return (
     <form className="space-y-6" onSubmit={(event) => void save(event)}>
-      <div className="grid gap-4 sm:grid-cols-2"><Field label="App name"><input className={inputClass} required value={draft.appName} onChange={(event) => setDraft({ ...draft, appName: event.target.value })} /></Field><Field label="Accent colour" hint={foreground ? `Readable with ${foreground} text · ${ratio?.toFixed(2)}:1 contrast` : "This colour fails WCAG AA with both black and white text"}><div className="mt-2 flex h-11 items-center gap-3 rounded-token border border-border bg-bg px-2"><input className="h-8 w-12 rounded border-0 bg-transparent" type="color" value={draft.accent} onChange={(event) => setDraft({ ...draft, accent: event.target.value })} /><input className="min-w-0 flex-1 bg-transparent px-2 text-sm uppercase outline-none" value={draft.accent} onChange={(event) => setDraft({ ...draft, accent: event.target.value })} /></div></Field><Field label="Corner style"><select className={inputClass} value={draft.radius} onChange={(event) => setDraft({ ...draft, radius: event.target.value as ThemeUpdate["radius"] })}><option value="soft">Soft</option><option value="round">Round</option></select></Field><Field label="Font"><select className={inputClass} value={draft.font} onChange={(event) => setDraft({ ...draft, font: event.target.value as ThemeUpdate["font"] })}><option value="system">System</option><option value="inter">Inter (self-hosted when available)</option></select></Field><Field label="Default mode"><select className={inputClass} value={draft.defaultMode} onChange={(event) => setDraft({ ...draft, defaultMode: event.target.value as ThemeUpdate["defaultMode"] })}><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></Field></div>
+      <div className="grid gap-4 sm:grid-cols-2"><Field label="App name"><input className={inputClass} required value={draft.appName} onChange={(event) => setDraft({ ...draft, appName: event.target.value })} /></Field><Field label="Accent colour" hint={themeContrast ? `Light ${lightAccent} · Dark ${darkAccent}` : "This colour fails WCAG AA in one or both modes"}><div className="mt-2 flex h-12 items-center gap-3 rounded-token border border-rule bg-surface px-2"><input className="h-8 w-12 rounded border-0 bg-transparent" type="color" value={draft.accent} onChange={(event) => setDraft({ ...draft, accent: event.target.value })} /><input className="min-w-0 flex-1 bg-transparent px-2 text-base uppercase outline-none" value={draft.accent} onChange={(event) => setDraft({ ...draft, accent: event.target.value })} /></div></Field><Field label="Default mode"><select className={inputClass} value={draft.defaultMode} onChange={(event) => setDraft({ ...draft, defaultMode: event.target.value as ThemeUpdate["defaultMode"] })}><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></Field></div>
       <div><p className="text-sm font-medium">App logo</p><div className="mt-2"><LogoPicker value={draft.logoDataUrl} onChange={(value) => setDraft({ ...draft, logoDataUrl: value })} /></div></div>
-      <div className="rounded-token border border-border bg-bg/50 p-5" style={{ borderColor: draft.accent, color: foreground ?? undefined }}><p className="font-semibold">Live preview</p><p className="mt-2 text-sm">{draft.appName} uses this accent across the workspace.</p></div>
+       <div className="grid gap-4 sm:grid-cols-2"><div className="branding-preview-light rounded-token border border-rule p-5" style={{ borderTopColor: lightAccent ?? undefined }}><p className="font-display text-lg font-bold">{draft.appName}</p><p className="mt-2 text-sm">Light preview</p><button className="mt-4 min-h-11 rounded-token px-4 text-sm font-semibold" style={{ background: lightAccent ?? undefined, color: bestContrastText(lightAccent ?? "") ?? undefined }} type="button">Primary action</button></div><div className="branding-preview-dark rounded-token border border-rule p-5" style={{ borderTopColor: darkAccent ?? undefined }}><p className="font-display text-lg font-bold">{draft.appName}</p><p className="mt-2 text-sm">Dark preview</p><button className="mt-4 min-h-11 rounded-token px-4 text-sm font-semibold" style={{ background: darkAccent ?? undefined, color: bestContrastText(darkAccent ?? "") ?? undefined }} type="button">Primary action</button></div></div>
       {error ? <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
-      <button className={buttonClass} type="submit" disabled={busy || !foreground}>{busy ? "Saving…" : "Save branding"}</button>
+       <button className={buttonClass} type="submit" disabled={busy || !themeContrast}>{busy ? "Saving…" : "Save branding"}</button>
     </form>
   );
 }
