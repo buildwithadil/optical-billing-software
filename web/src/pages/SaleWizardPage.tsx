@@ -10,7 +10,7 @@ import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { cacheSale, type SaleResponse } from "../lib/sales";
 import type { PrescriptionInput } from "../../../shared/rx";
-import { BottomBar, Button, EmptyState } from "../components/ui";
+import { BottomBar, Button, EmptyState, Input, Select, SegmentedControl, Textarea } from "../components/ui";
 
 type WizardStep = "customer" | "items" | "prescription" | "review" | "payment";
 
@@ -328,25 +328,12 @@ export function SaleWizardPage() {
       </header>
 
       <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          {stepLabels.map((item, index) => (
-            <button
-              key={item.id}
-              className={`rounded-token border border-rule px-2 py-3 text-center text-xs font-semibold ${index <= visibleIndex ? "bg-fg text-bg" : "bg-surface text-muted"}`}
-              type="button"
-              onClick={() => index <= visibleIndex ? setStep(item.id) : undefined}
-            >
-              {index + 1}. {item.label}
-            </button>
-          ))}
-        </div>
+         <SegmentedControl variant="steps" value={step} options={stepLabels.map((item, index) => ({ value: item.id, label: `${index + 1}. ${item.label}`, selected: index <= visibleIndex }))} onChange={(value) => { if (stepLabels.findIndex((item) => item.id === value) <= visibleIndex) setStep(value); }} />
 
         {shops.length > 1 ? (
-          <label className="mt-6 block text-sm font-medium text-fg">Shop
-            <select className="mt-2 h-12 w-full rounded-token border border-rule bg-surface px-3 text-base" value={draft.shop_id} onChange={(event) => updateDraft((current) => ({ ...current, shop_id: event.target.value }))}>
-              {shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
-            </select>
-          </label>
+           <Select wrapperClassName="mt-6" label="Shop" value={draft.shop_id} onChange={(event) => updateDraft((current) => ({ ...current, shop_id: event.target.value }))}>
+               {shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}
+           </Select>
         ) : null}
 
         {step === "customer" ? (
@@ -407,9 +394,9 @@ export function SaleWizardPage() {
       </div>
 
       {error && step !== "prescription" ? (
-        <div className="fixed bottom-24 left-1/2 z-30 flex w-[calc(100%-2.5rem)] max-w-4xl -translate-x-1/2 items-center justify-between gap-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger shadow-soft" role="alert">
+         <div className="fixed bottom-24 left-1/2 z-30 flex w-[calc(100%-2.5rem)] max-w-4xl -translate-x-1/2 items-center justify-between gap-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">
           <span>{error}</span>
-           {error === "No connection — your sale is safe on this device" && step !== "payment" ? <button className="shrink-0 rounded-token border border-danger/30 px-3 py-2 font-medium hover:bg-danger/10" type="button" disabled={saving} onClick={() => void saveSale(lastPayment)}>Retry</button> : null}
+            {error === "No connection — your sale is safe on this device" && step !== "payment" ? <Button className="shrink-0" variant="danger" type="button" disabled={saving} onClick={() => void saveSale(lastPayment)}>Retry</Button> : null}
         </div>
       ) : null}
 
@@ -455,7 +442,7 @@ function ItemsStep({
     const category = categories.find((candidate) => candidate.id === product.category_id);
     if (category?.kind !== "lens") return null;
     const groups: Array<[string, string, string[]]> = [["Lens type", "lens_type", options.lensTypes], ["Index", "index", options.indexes], ["Coating", "coating", options.coatings]];
-    return <div className="mt-4 space-y-3 rounded-token border border-rule bg-surface p-4"><p className="text-sm font-medium">Lens details</p>{groups.map(([label, key, values]) => <div key={key}><p className="text-[13px] text-muted">{label}</p><div className="mt-2 flex flex-wrap gap-2">{values.map((value) => <button key={value} className={`rounded-sm border px-3 py-2 text-xs ${item.details[key] === value ? "border-fg bg-fg text-bg" : "border-rule text-fg hover:bg-surface"}`} type="button" onClick={() => toggleDetail(item, key, value)}>{value}</button>)}</div></div>)}</div>;
+     return <div className="mt-4 space-y-3 rounded-token border border-rule bg-surface p-4"><p className="text-sm font-medium">Lens details</p>{groups.map(([label, key, values]) => <SegmentedControl key={key} variant="chips" label={label} value={item.details[key] ?? ""} options={values.map((value) => ({ value, label: value }))} onChange={(value) => toggleDetail(item, key, value)} />)}</div>;
   }
 
   return (
@@ -463,8 +450,8 @@ function ItemsStep({
       <h1 className="text-2xl font-semibold tracking-tight">Add items</h1>
       <p className="mt-2 text-sm text-muted">Choose a category, product, and quantity. Prices come from the server catalog.</p>
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        <label className="text-sm font-medium">Category<select className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-3" value={selectedCategoryId} onChange={(event) => { setSelectedCategoryId(event.target.value); setSelectedProductId(""); }}>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
-        <label className="text-sm font-medium">Product<select className="mt-2 h-12 w-full rounded-token border border-border bg-bg px-3" value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)}><option value="">Choose product</option>{selectedProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · {formatINR(product.default_price_paise)}</option>)}</select></label>
+         <Select label="Category" value={selectedCategoryId} onChange={(event) => { setSelectedCategoryId(event.target.value); setSelectedProductId(""); }}>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select>
+         <Select label="Product" value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)}><option value="">Choose product</option>{selectedProducts.map((product) => <option key={product.id} value={product.id}>{product.name} · {formatINR(product.default_price_paise)}</option>)}</Select>
       </div>
        <Button className="mt-4" variant="secondary" type="button" disabled={!selectedProductId} onClick={addItem}>Add item</Button>
 
@@ -472,7 +459,7 @@ function ItemsStep({
          {items.length === 0 ? <EmptyState title="No items yet" description="Choose a product to add it to this sale." /> : items.map((item) => {
           const product = products.find((candidate) => candidate.id === item.product_id);
           if (!product) return null;
-          return <article className="rounded-token border border-border bg-bg/40 p-4" key={item.product_id}><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="font-medium">{product.name}</p><p className="mt-1 text-sm text-muted">{formatINR(product.default_price_paise)} each</p></div><button className="text-sm font-medium text-danger" type="button" onClick={() => removeItem(item.product_id)}>Remove</button></div><div className="mt-4 flex items-center gap-3"><label className="text-sm font-medium">Qty<input className="ml-2 h-11 w-20 rounded-token border border-border bg-surface px-3 text-center" type="number" min="1" max="10000" inputMode="numeric" value={item.qty} onChange={(event) => updateItem(item.product_id, { qty: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value) || 1))) })} /></label><span className="ml-auto font-semibold">{formatINR(product.default_price_paise * item.qty)}</span></div>{detailsFor(product, item)}</article>;
+           return <article className="rounded-token border border-border bg-bg/40 p-4" key={item.product_id}><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="font-medium">{product.name}</p><p className="mt-1 text-sm text-muted">{formatINR(product.default_price_paise)} each</p></div><Button className="px-0 text-sm" variant="ghost" type="button" onClick={() => removeItem(item.product_id)}>Remove</Button></div><div className="mt-4 flex items-center gap-3"><Input className="ml-2 h-11 w-20 text-center" label="Qty" type="number" min="1" max="10000" inputMode="numeric" value={item.qty} onChange={(event) => updateItem(item.product_id, { qty: Math.max(1, Math.min(10000, Math.trunc(Number(event.target.value) || 1))) })} /><span className="ml-auto font-semibold">{formatINR(product.default_price_paise * item.qty)}</span></div>{detailsFor(product, item)}</article>;
         })}
       </div>
        <Button className="mt-6" variant="ghost" type="button" onClick={onOpenPrescription}>Add prescription anyway</Button>
@@ -502,5 +489,5 @@ function ReviewStep({ draft, shop, totals, setDiscount, setNotes }: { draft: Sal
     }
   }
 
-  return <section className="mt-8 rounded-token border border-border bg-surface p-6 shadow-soft"><h1 className="text-2xl font-semibold tracking-tight">Review sale</h1><p className="mt-2 text-sm text-muted">Check the server-authoritative preview before saving this invoice as unpaid.</p><div className="mt-6 rounded-token border border-border bg-bg/50 p-4"><p className="font-medium">{draft.customer?.name}</p><p className="mt-1 text-sm text-muted">{draft.customer?.phone} · {shop.name}</p></div><div className="mt-5 divide-y divide-border">{totals?.lines.map((line) => <div className="flex justify-between gap-4 py-3 text-sm" key={`${line.product_id}-${line.name}`}><span>{line.name} × {line.qty}{line.discount_paise > 0 ? <span className="ml-2 text-xs text-muted">− {formatINR(line.discount_paise)}</span> : null}</span><span className="font-medium">{formatINR(line.line_total_paise)}</span></div>)}</div><div className="mt-6 grid gap-4 sm:grid-cols-2"><label className="text-sm font-medium">Discount type<select className="mt-2 h-11 w-full rounded-token border border-border bg-bg px-3" value={draft.discount.type} onChange={(event) => updateDiscountType(event.target.value as SaleDiscount["type"])}><option value="amount">Amount</option><option value="percent">Percent</option></select></label><label className="text-sm font-medium">Discount {draft.discount.type === "amount" ? "(₹)" : "(%)"}<input className="mt-2 h-11 w-full rounded-token border border-border bg-bg px-3" type="text" inputMode="decimal" min="0" value={discountText} onChange={(event) => updateDiscountValue(event.target.value)} /></label></div><label className="mt-4 block text-sm font-medium">Notes<textarea className="mt-2 min-h-20 w-full rounded-token border border-border bg-bg px-3 py-2" maxLength={2000} value={draft.notes} onChange={(event) => setNotes(event.target.value)} /></label>{totals ? <div className="mt-6 space-y-2 border-t border-border pt-5 text-sm"><div className="flex justify-between gap-4"><span className="text-muted">Subtotal</span><span>{formatINR(totals.subtotal_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">Discount</span><span>− {formatINR(totals.discount_paise)}</span></div>{shop.gst_applied ? <><div className="flex justify-between gap-4"><span className="text-muted">Taxable value</span><span>{formatINR(totals.taxable_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">CGST</span><span>{formatINR(totals.cgst_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">SGST</span><span>{formatINR(totals.sgst_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">IGST</span><span>{formatINR(totals.igst_paise)}</span></div></> : null}<div className="flex justify-between gap-4"><span className="text-muted">Round-off</span><span>{totals.round_off_paise < 0 ? "−" : ""}{formatINR(Math.abs(totals.round_off_paise))}</span></div><div className="flex justify-between gap-4 pt-2 text-lg font-semibold"><span>Total</span><span>{formatINR(totals.total_paise)}</span></div></div> : null}</section>;
+  return <section className="mt-8 rounded-token border border-border bg-surface p-6"><h1 className="text-2xl font-semibold tracking-tight">Review sale</h1><p className="mt-2 text-sm text-muted">Check the server-authoritative preview before saving this invoice as unpaid.</p><div className="mt-6 rounded-token border border-border bg-bg/50 p-4"><p className="font-medium">{draft.customer?.name}</p><p className="mt-1 text-sm text-muted">{draft.customer?.phone} · {shop.name}</p></div><div className="mt-5 divide-y divide-border">{totals?.lines.map((line) => <div className="flex justify-between gap-4 py-3 text-sm" key={`${line.product_id}-${line.name}`}><span>{line.name} × {line.qty}{line.discount_paise > 0 ? <span className="ml-2 text-xs text-muted">− {formatINR(line.discount_paise)}</span> : null}</span><span className="font-medium">{formatINR(line.line_total_paise)}</span></div>)}</div><div className="mt-6 grid gap-4 sm:grid-cols-2"><Select label="Discount type" controlSize="sm" value={draft.discount.type} onChange={(event) => updateDiscountType(event.target.value as SaleDiscount["type"])}><option value="amount">Amount</option><option value="percent">Percent</option></Select><Input label={`Discount ${draft.discount.type === "amount" ? "(₹)" : "(%)"}`} controlSize="sm" type="text" inputMode="decimal" min="0" value={discountText} onChange={(event) => updateDiscountValue(event.target.value)} /></div><Textarea wrapperClassName="mt-4" label="Notes" controlSize="sm" maxLength={2000} value={draft.notes} onChange={(event) => setNotes(event.target.value)} />{totals ? <div className="mt-6 space-y-2 border-t border-border pt-5 text-sm"><div className="flex justify-between gap-4"><span className="text-muted">Subtotal</span><span>{formatINR(totals.subtotal_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">Discount</span><span>− {formatINR(totals.discount_paise)}</span></div>{shop.gst_applied ? <><div className="flex justify-between gap-4"><span className="text-muted">Taxable value</span><span>{formatINR(totals.taxable_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">CGST</span><span>{formatINR(totals.cgst_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">SGST</span><span>{formatINR(totals.sgst_paise)}</span></div><div className="flex justify-between gap-4"><span className="text-muted">IGST</span><span>{formatINR(totals.igst_paise)}</span></div></> : null}<div className="flex justify-between gap-4"><span className="text-muted">Round-off</span><span>{totals.round_off_paise < 0 ? "−" : ""}{formatINR(Math.abs(totals.round_off_paise))}</span></div><div className="flex justify-between gap-4 pt-2 text-lg font-semibold"><span>Total</span><span>{formatINR(totals.total_paise)}</span></div></div> : null}</section>;
 }

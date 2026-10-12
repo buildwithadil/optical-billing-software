@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button } from "./ui";
 
 export function PwaStatus() {
   const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
@@ -32,6 +33,6 @@ export function PwaStatus() {
 
   return <>
     <div className={`online-indicator no-print ${online ? "online" : "offline"}`} aria-live="polite"><span aria-hidden="true" className="online-dot" />{online ? "Online" : "Offline · drafts stay on this device"}</div>
-    {update ? <div className="update-prompt no-print" role="status"><span>Update available</span><button type="button" onClick={applyUpdate}>Reload</button></div> : null}
+    {update ? <div className="update-prompt no-print" role="status"><span>Update available</span><Button size="sm" variant="primary" type="button" onClick={applyUpdate}>Reload</Button></div> : null}
   </>;
 }

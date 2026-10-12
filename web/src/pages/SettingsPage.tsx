@@ -25,6 +25,7 @@ import { accentForSurface, bestContrastText, hasThemeAccentContrast } from "../.
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useTheme } from "../theme/ThemeProvider";
 import { useNavigate } from "react-router-dom";
+import { ActionCard, Badge, Button, Checkbox, ColorInput, Field, FileInput, Input, Select, Textarea } from "../components/ui";
 
 type SettingsSection = "home" | "shops" | "users" | "catalog" | "branding" | "tax" | "backup" | "audit";
 
@@ -37,11 +38,6 @@ const sectionLabels: Array<{ id: SettingsSection; label: string; description: st
   { id: "backup", label: "Backup", description: "Stream CSV exports and review D1 restore guidance" },
   { id: "audit", label: "Audit log", description: "Review administrative changes" }
 ];
-
-const inputClass = "mt-2 h-11 w-full rounded-token border border-border bg-bg px-3 text-sm text-text";
-const textareaClass = "mt-2 min-h-24 w-full rounded-token border border-border bg-bg px-3 py-3 text-sm text-text";
-const buttonClass = "inline-flex min-h-11 items-center justify-center rounded-token bg-accent px-4 text-sm font-medium text-accent-contrast disabled:cursor-wait disabled:opacity-60";
-const quietButtonClass = "inline-flex min-h-11 items-center justify-center rounded-token border border-border px-4 text-sm font-medium hover:bg-bg disabled:opacity-60";
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -138,16 +134,6 @@ async function resizeLogo(file: File): Promise<string> {
   }
 }
 
-function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
-  return (
-    <label className="block text-sm font-medium">
-      {label}
-      {children}
-      {hint ? <span className="mt-1 block text-xs font-normal leading-5 text-muted">{hint}</span> : null}
-    </label>
-  );
-}
-
 function SectionHeading({ title, description }: { title: string; description: string }) {
   return (
     <div>
@@ -182,11 +168,10 @@ function LogoPicker({ value, onChange }: { value: string | null; onChange: (valu
         {value ? <img className="max-h-full max-w-full object-contain" src={value} alt="Selected logo" /> : <span className="text-xs text-muted">No logo</span>}
       </div>
       <div>
-        <label className={`${quietButtonClass} cursor-pointer`}>
+        <FileInput accept="image/png,image/jpeg,image/webp" onChange={(event) => void select(event)} disabled={busy}>
           {busy ? "Resizing…" : "Choose logo"}
-          <input className="sr-only" type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void select(event)} disabled={busy} />
-        </label>
-        {value ? <button className="ml-2 text-sm text-muted underline" type="button" onClick={() => onChange(null)}>Remove</button> : null}
+        </FileInput>
+        {value ? <Button className="ml-2" size="inline" variant="link" type="button" onClick={() => onChange(null)}>Remove</Button> : null}
         {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
       </div>
     </div>
@@ -241,53 +226,53 @@ function ShopsSection({ shops, onChange, notify }: { shops: Shop[]; onChange: ()
     <div className="grid gap-6 lg:grid-cols-[220px_1fr]">
       <aside className="space-y-2">
         {shops.map((shop) => (
-          <button key={shop.id} className={`w-full rounded-token border px-4 py-3 text-left text-sm ${!isNew && selectedId === shop.id ? "border-accent bg-accent/10" : "border-border hover:bg-bg"}`} type="button" onClick={() => editShop(shop.id)}>
+          <ActionCard key={shop.id} className="w-full text-sm" selected={!isNew && selectedId === shop.id} type="button" onClick={() => editShop(shop.id)}>
             <span className="block font-medium">{shop.name}</span>
             <span className="mt-1 block text-xs text-muted">{shop.gstin ? "GST enabled" : "Invoice without GST"}</span>
-          </button>
+          </ActionCard>
         ))}
-        <button className={`${quietButtonClass} w-full`} type="button" onClick={() => { setDraft(blankShop()); setSelectedId(null); setIsNew(true); setError(null); }}>
+        <Button className="w-full" variant="secondary" type="button" onClick={() => { setDraft(blankShop()); setSelectedId(null); setIsNew(true); setError(null); }}>
           + Add shop
-        </button>
+        </Button>
       </aside>
 
       <form className="space-y-6" onSubmit={(event) => void submit(event)}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Shop name"><input className={inputClass} required value={draft.name} onChange={(event) => update("name", event.target.value)} /></Field>
-          <Field label="Legal name"><input className={inputClass} value={draft.legal_name ?? ""} onChange={(event) => update("legal_name", event.target.value || null)} /></Field>
-          <Field label="Phone"><input className={inputClass} inputMode="tel" value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} /></Field>
-          <Field label="Email"><input className={inputClass} type="email" value={draft.email ?? ""} onChange={(event) => update("email", event.target.value || null)} /></Field>
-          <Field label="Address"><textarea className={textareaClass} value={draft.address ?? ""} onChange={(event) => update("address", event.target.value || null)} /></Field>
-          <Field label="City"><input className={inputClass} value={draft.city ?? ""} onChange={(event) => update("city", event.target.value || null)} /></Field>
-          <Field label="State"><input className={inputClass} value={draft.state ?? ""} onChange={(event) => update("state", event.target.value || null)} /></Field>
-          <Field label="GST state code"><input className={inputClass} inputMode="numeric" value={draft.state_code ?? ""} onChange={(event) => update("state_code", event.target.value || null)} /></Field>
-          <Field label="Pincode"><input className={inputClass} inputMode="numeric" value={draft.pincode ?? ""} onChange={(event) => update("pincode", event.target.value || null)} /></Field>
-          <Field label="GSTIN" hint="Leave empty to issue bills without GST"><input className={inputClass} value={draft.gstin ?? ""} onChange={(event) => update("gstin", event.target.value.toUpperCase() || null)} /></Field>
+          <Input label="Shop name" required value={draft.name} onChange={(event) => update("name", event.target.value)} />
+          <Input label="Legal name" value={draft.legal_name ?? ""} onChange={(event) => update("legal_name", event.target.value || null)} />
+          <Input label="Phone" inputMode="tel" value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} />
+          <Input label="Email" type="email" value={draft.email ?? ""} onChange={(event) => update("email", event.target.value || null)} />
+          <Textarea label="Address" value={draft.address ?? ""} onChange={(event) => update("address", event.target.value || null)} />
+          <Input label="City" value={draft.city ?? ""} onChange={(event) => update("city", event.target.value || null)} />
+          <Input label="State" value={draft.state ?? ""} onChange={(event) => update("state", event.target.value || null)} />
+          <Input label="GST state code" inputMode="numeric" value={draft.state_code ?? ""} onChange={(event) => update("state_code", event.target.value || null)} />
+          <Input label="Pincode" inputMode="numeric" value={draft.pincode ?? ""} onChange={(event) => update("pincode", event.target.value || null)} />
+          <Input label="GSTIN" hint="Leave empty to issue bills without GST" value={draft.gstin ?? ""} onChange={(event) => update("gstin", event.target.value.toUpperCase() || null)} />
         </div>
 
         <div className="rounded-token border border-border bg-bg/50 p-5">
           <h3 className="font-medium">Tax, UPI, and invoice</h3>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <Field label="UPI ID"><input className={inputClass} placeholder="shopname@bank" value={draft.upi_vpa ?? ""} onChange={(event) => update("upi_vpa", event.target.value || null)} /></Field>
-            <Field label="UPI payee name"><input className={inputClass} value={draft.upi_payee_name ?? ""} onChange={(event) => update("upi_payee_name", event.target.value || null)} /></Field>
-            <Field label="Invoice prefix"><input className={inputClass} required value={draft.invoice_prefix} onChange={(event) => update("invoice_prefix", event.target.value.toUpperCase())} /></Field>
-            <Field label="Invoice format" hint="Available tokens: {PREFIX}, {FY}, {SEQ4}"><input className={inputClass} required value={draft.invoice_format} onChange={(event) => update("invoice_format", event.target.value)} /></Field>
-            <Field label="Paper size"><select className={inputClass} value={draft.paper_size} onChange={(event) => update("paper_size", event.target.value as ShopInput["paper_size"])}><option value="A4">A4</option><option value="THERMAL80">Thermal 80 mm</option></select></Field>
-            <label className="flex min-h-11 items-center gap-3 rounded-token border border-border px-3 text-sm"><input type="checkbox" checked={draft.tax_inclusive} onChange={(event) => update("tax_inclusive", event.target.checked)} /> Prices include GST when GSTIN is set</label>
-            <label className="flex min-h-11 items-center gap-3 rounded-token border border-border px-3 text-sm"><input type="checkbox" checked={draft.active} onChange={(event) => update("active", event.target.checked)} /> Shop is active</label>
-           <Field label="Invoice accent"><input className="mt-2 h-11 w-full rounded-token border border-border bg-bg px-2" type="color" value={draft.invoice_accent ?? defaultTheme.accent} onChange={(event) => update("invoice_accent", event.target.value)} /></Field>
+            <Input label="UPI ID" placeholder="shopname@bank" value={draft.upi_vpa ?? ""} onChange={(event) => update("upi_vpa", event.target.value || null)} />
+            <Input label="UPI payee name" value={draft.upi_payee_name ?? ""} onChange={(event) => update("upi_payee_name", event.target.value || null)} />
+            <Input label="Invoice prefix" required value={draft.invoice_prefix} onChange={(event) => update("invoice_prefix", event.target.value.toUpperCase())} />
+            <Input label="Invoice format" hint="Available tokens: {PREFIX}, {FY}, {SEQ4}" required value={draft.invoice_format} onChange={(event) => update("invoice_format", event.target.value)} />
+            <Select label="Paper size" value={draft.paper_size} onChange={(event) => update("paper_size", event.target.value as ShopInput["paper_size"])}><option value="A4">A4</option><option value="THERMAL80">Thermal 80 mm</option></Select>
+            <Checkbox checked={draft.tax_inclusive} onChange={(event) => update("tax_inclusive", event.target.checked)}>Prices include GST when GSTIN is set</Checkbox>
+            <Checkbox checked={draft.active} onChange={(event) => update("active", event.target.checked)}>Shop is active</Checkbox>
+           <Field label="Invoice accent"><ColorInput value={draft.invoice_accent ?? defaultTheme.accent} onChange={(event) => update("invoice_accent", event.target.value)} /></Field>
           </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Invoice header"><textarea className={textareaClass} value={draft.invoice_header ?? ""} onChange={(event) => update("invoice_header", event.target.value || null)} /></Field>
-          <Field label="Invoice footer"><textarea className={textareaClass} value={draft.invoice_footer ?? ""} onChange={(event) => update("invoice_footer", event.target.value || null)} /></Field>
-          <Field label="Invoice terms"><textarea className={textareaClass} value={draft.invoice_terms ?? ""} onChange={(event) => update("invoice_terms", event.target.value || null)} /></Field>
+           <Textarea label="Invoice header" value={draft.invoice_header ?? ""} onChange={(event) => update("invoice_header", event.target.value || null)} />
+           <Textarea label="Invoice footer" value={draft.invoice_footer ?? ""} onChange={(event) => update("invoice_footer", event.target.value || null)} />
+           <Textarea label="Invoice terms" value={draft.invoice_terms ?? ""} onChange={(event) => update("invoice_terms", event.target.value || null)} />
           <div><p className="text-sm font-medium">Invoice logo</p><div className="mt-2"><LogoPicker value={draft.logo_data_url ?? null} onChange={(value) => update("logo_data_url", value)} /></div></div>
         </div>
 
         {error ? <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
-        <button className={buttonClass} type="submit" disabled={busy}>{busy ? "Saving…" : isNew ? "Create shop" : "Save shop"}</button>
+        <Button variant="primary" type="submit" disabled={busy} loading={busy}>{busy ? "Saving…" : isNew ? "Create shop" : "Save shop"}</Button>
       </form>
     </div>
   );
@@ -344,14 +329,14 @@ function UsersSection({ users, shops, onChange, notify }: { users: AdminUser[]; 
       <form className="rounded-token border border-border bg-bg/50 p-5" onSubmit={(event) => void create(event)}>
         <h3 className="font-medium">Add user</h3>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Field label="Name"><input className={inputClass} required value={name} onChange={(event) => setName(event.target.value)} /></Field>
-          <Field label="Username"><input className={inputClass} required autoCapitalize="none" value={username} onChange={(event) => setUsername(event.target.value)} /></Field>
-          <Field label="Password or PIN" hint={role === "admin" ? "Admin: at least 10 characters" : "Shopkeeper: at least 6 characters; digits-only PINs are allowed"}><input className={inputClass} type="password" required value={password} onChange={(event) => setPassword(event.target.value)} /></Field>
-          <Field label="Role"><select className={inputClass} value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option value="shopkeeper">Shopkeeper</option><option value="admin">Admin</option></select></Field>
+          <Input label="Name" required value={name} onChange={(event) => setName(event.target.value)} />
+          <Input label="Username" required autoCapitalize="none" value={username} onChange={(event) => setUsername(event.target.value)} />
+          <Input label="Password or PIN" hint={role === "admin" ? "Admin: at least 10 characters" : "Shopkeeper: at least 6 characters; digits-only PINs are allowed"} type="password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+          <Select label="Role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option value="shopkeeper">Shopkeeper</option><option value="admin">Admin</option></Select>
         </div>
-        {role === "shopkeeper" ? <div className="mt-4"><p className="text-sm font-medium">Assigned shops</p><div className="mt-2 flex flex-wrap gap-2">{shops.map((shop) => <label key={shop.id} className="flex items-center gap-2 rounded-full border border-border px-3 py-2 text-sm"><input type="checkbox" checked={shopIds.includes(shop.id)} onChange={() => toggleShop(shop.id)} />{shop.name}</label>)}</div></div> : null}
+         {role === "shopkeeper" ? <div className="mt-4"><p className="text-sm font-medium">Assigned shops</p><div className="mt-2 flex flex-wrap gap-2">{shops.map((shop) => <Checkbox key={shop.id} variant="chip" checked={shopIds.includes(shop.id)} onChange={() => toggleShop(shop.id)}>{shop.name}</Checkbox>)}</div></div> : null}
         {error ? <p className="mt-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
-        <button className={`${buttonClass} mt-5`} type="submit" disabled={busy}>{busy ? "Creating…" : "Create user"}</button>
+         <Button className="mt-5" variant="primary" type="submit" disabled={busy} loading={busy}>{busy ? "Creating…" : "Create user"}</Button>
       </form>
 
       <div className="space-y-3">
@@ -359,17 +344,17 @@ function UsersSection({ users, shops, onChange, notify }: { users: AdminUser[]; 
           <article key={user.id} className="rounded-token border border-border bg-surface p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div><h3 className="font-medium">{user.name}</h3><p className="mt-1 text-sm text-muted">@{user.username} · {user.role}</p></div>
-              <span className="rounded-sm border border-rule px-2 py-1 text-xs font-medium text-muted">{user.active ? "Active" : "Inactive"}</span>
+               <Badge variant={user.active ? "paid" : "cancelled"}>{user.active ? "Active" : "Inactive"}</Badge>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
-              {user.role === "shopkeeper" ? shops.map((shop) => <label key={shop.id} className="flex items-center gap-2 rounded-full border border-border px-3 py-2 text-xs"><input type="checkbox" checked={user.shop_ids.includes(shop.id)} onChange={(event) => void assign(user, event.target.checked ? [...user.shop_ids, shop.id] : user.shop_ids.filter((id) => id !== shop.id))} />{shop.name}</label>) : <span className="text-xs text-muted">All shops</span>}
+               {user.role === "shopkeeper" ? shops.map((shop) => <Checkbox key={shop.id} variant="chip" compact checked={user.shop_ids.includes(shop.id)} onChange={(event) => void assign(user, event.target.checked ? [...user.shop_ids, shop.id] : user.shop_ids.filter((id) => id !== shop.id))}>{shop.name}</Checkbox>) : <span className="text-xs text-muted">All shops</span>}
             </div>
-            <div className="mt-5 flex flex-wrap gap-2">
-              <button className={quietButtonClass} type="button" onClick={() => void patch(user, !user.active)}>{user.active ? "Deactivate" : "Activate"}</button>
-              <button className={quietButtonClass} type="button" onClick={() => { setResetFor(resetFor === user.id ? null : user.id); setResetPassword(""); }}>Reset password/PIN</button>
-              <button className={quietButtonClass} type="button" onClick={() => void revoke(user)}>Revoke sessions</button>
-            </div>
-            {resetFor === user.id ? <div className="mt-4 flex flex-wrap gap-2"><input className="h-11 min-w-60 flex-1 rounded-token border border-border bg-bg px-3 text-sm" type="password" placeholder="New password or PIN" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} /><button className={buttonClass} type="button" disabled={busy || !resetPassword} onClick={() => void reset(user)}>Save reset</button></div> : null}
+             <div className="mt-5 flex flex-wrap gap-2">
+               <Button variant="secondary" size="sm" type="button" onClick={() => void patch(user, !user.active)}>{user.active ? "Deactivate" : "Activate"}</Button>
+               <Button variant="secondary" size="sm" type="button" onClick={() => { setResetFor(resetFor === user.id ? null : user.id); setResetPassword(""); }}>Reset password/PIN</Button>
+               <Button variant="secondary" size="sm" type="button" onClick={() => void revoke(user)}>Revoke sessions</Button>
+             </div>
+             {resetFor === user.id ? <div className="mt-4 flex flex-wrap gap-2"><Input className="min-w-60 flex-1" controlSize="sm" type="password" placeholder="New password or PIN" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} /><Button variant="primary" size="sm" type="button" disabled={busy || !resetPassword} onClick={() => void reset(user)}>Save reset</Button></div> : null}
           </article>
         ))}
       </div>
@@ -416,23 +401,23 @@ function CatalogSection({ categories, products, options, onChange, notify }: { c
     <div className="space-y-8">
       <div className="grid gap-6 lg:grid-cols-2">
         <form className="rounded-token border border-border bg-bg/50 p-5" onSubmit={(event) => void saveCategory(event)}>
-          <div className="flex items-center justify-between gap-3"><h3 className="font-medium">{editingCategory ? "Edit category" : "Add category"}</h3>{editingCategory ? <button className="text-sm text-muted underline" type="button" onClick={() => { setEditingCategory(null); setCategory({ name: "", kind: "other", requires_rx: false, hsn: null, gst_rate_bp: 0, sort_order: 0, active: true }); }}>Cancel</button> : null}</div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2"><Field label="Name"><input className={inputClass} required value={category.name} onChange={(event) => setCategory({ ...category, name: event.target.value })} /></Field><Field label="Kind"><select className={inputClass} value={category.kind} onChange={(event) => setCategory({ ...category, kind: event.target.value as CategoryInput["kind"] })}>{["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"].map((kind) => <option key={kind} value={kind}>{kind.replace("_", " ")}</option>)}</select></Field><Field label="GST rate (basis points)" hint="1200 = 12%"><input className={inputClass} type="number" min="0" max="10000" step="1" value={category.gst_rate_bp} onChange={(event) => setCategory({ ...category, gst_rate_bp: Number(event.target.value) })} /></Field><Field label="Sort order"><input className={inputClass} type="number" value={category.sort_order} onChange={(event) => setCategory({ ...category, sort_order: Number(event.target.value) })} /></Field><Field label="HSN"><input className={inputClass} value={category.hsn ?? ""} onChange={(event) => setCategory({ ...category, hsn: event.target.value || null })} /></Field><label className="flex min-h-11 items-center gap-3 rounded-token border border-border px-3 text-sm"><input type="checkbox" checked={category.requires_rx} onChange={(event) => setCategory({ ...category, requires_rx: event.target.checked })} /> Requires prescription</label></div>
-          <button className={`${buttonClass} mt-5`} type="submit" disabled={busy}>{editingCategory ? "Save category" : "Add category"}</button>
+          <div className="flex items-center justify-between gap-3"><h3 className="font-medium">{editingCategory ? "Edit category" : "Add category"}</h3>{editingCategory ? <Button size="inline" variant="link" type="button" onClick={() => { setEditingCategory(null); setCategory({ name: "", kind: "other", requires_rx: false, hsn: null, gst_rate_bp: 0, sort_order: 0, active: true }); }}>Cancel</Button> : null}</div>
+           <div className="mt-4 grid gap-4 sm:grid-cols-2"><Input label="Name" required value={category.name} onChange={(event) => setCategory({ ...category, name: event.target.value })} /><Select label="Kind" value={category.kind} onChange={(event) => setCategory({ ...category, kind: event.target.value as CategoryInput["kind"] })}>{["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"].map((kind) => <option key={kind} value={kind}>{kind.replace("_", " ")}</option>)}</Select><Input label="GST rate (basis points)" hint="1200 = 12%" type="number" min="0" max="10000" step="1" value={category.gst_rate_bp} onChange={(event) => setCategory({ ...category, gst_rate_bp: Number(event.target.value) })} /><Input label="Sort order" type="number" value={category.sort_order} onChange={(event) => setCategory({ ...category, sort_order: Number(event.target.value) })} /><Input label="HSN" value={category.hsn ?? ""} onChange={(event) => setCategory({ ...category, hsn: event.target.value || null })} /><Checkbox checked={category.requires_rx} onChange={(event) => setCategory({ ...category, requires_rx: event.target.checked })}>Requires prescription</Checkbox></div>
+           <Button className="mt-5" variant="primary" type="submit" disabled={busy} loading={busy}>{editingCategory ? "Save category" : "Add category"}</Button>
         </form>
 
         <form className="rounded-token border border-border bg-bg/50 p-5" onSubmit={(event) => void saveProduct(event)}>
-          <div className="flex items-center justify-between gap-3"><h3 className="font-medium">{editingProduct ? "Edit product" : "Add product"}</h3>{editingProduct ? <button className="text-sm text-muted underline" type="button" onClick={() => setEditingProduct(null)}>Cancel</button> : null}</div>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2"><Field label="Category"><select className={inputClass} required value={product.category_id} onChange={(event) => setProduct({ ...product, category_id: event.target.value })}><option value="">Choose category</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><Field label="Product name"><input className={inputClass} required value={product.name} onChange={(event) => setProduct({ ...product, name: event.target.value })} /></Field><Field label="Brand"><input className={inputClass} value={product.brand ?? ""} onChange={(event) => setProduct({ ...product, brand: event.target.value || null })} /></Field><Field label="Price (paise)" hint="₹100.00 = 10000 paise"><input className={inputClass} type="number" min="0" step="1" value={product.default_price_paise} onChange={(event) => setProduct({ ...product, default_price_paise: Number(event.target.value) })} /></Field><Field label="GST override (basis points)" hint="Leave blank to use category rate"><input className={inputClass} type="number" min="0" max="10000" value={product.gst_rate_bp ?? ""} onChange={(event) => setProduct({ ...product, gst_rate_bp: event.target.value === "" ? null : Number(event.target.value) })} /></Field><Field label="HSN"><input className={inputClass} value={product.hsn ?? ""} onChange={(event) => setProduct({ ...product, hsn: event.target.value || null })} /></Field></div>
-          <Field label="Details JSON" hint="Optional defaults for lens type, index, coating, or frame details"><textarea className={textareaClass} value={product.details_json ?? ""} onChange={(event) => setProduct({ ...product, details_json: event.target.value || null })} /></Field>
-          <button className={`${buttonClass} mt-5`} type="submit" disabled={busy || !product.category_id}>{editingProduct ? "Save product" : "Add product"}</button>
+          <div className="flex items-center justify-between gap-3"><h3 className="font-medium">{editingProduct ? "Edit product" : "Add product"}</h3>{editingProduct ? <Button size="inline" variant="link" type="button" onClick={() => setEditingProduct(null)}>Cancel</Button> : null}</div>
+           <div className="mt-4 grid gap-4 sm:grid-cols-2"><Select label="Category" required value={product.category_id} onChange={(event) => setProduct({ ...product, category_id: event.target.value })}><option value="">Choose category</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Input label="Product name" required value={product.name} onChange={(event) => setProduct({ ...product, name: event.target.value })} /><Input label="Brand" value={product.brand ?? ""} onChange={(event) => setProduct({ ...product, brand: event.target.value || null })} /><Input label="Price (paise)" hint="₹100.00 = 10000 paise" type="number" min="0" step="1" value={product.default_price_paise} onChange={(event) => setProduct({ ...product, default_price_paise: Number(event.target.value) })} /><Input label="GST override (basis points)" hint="Leave blank to use category rate" type="number" min="0" max="10000" value={product.gst_rate_bp ?? ""} onChange={(event) => setProduct({ ...product, gst_rate_bp: event.target.value === "" ? null : Number(event.target.value) })} /><Input label="HSN" value={product.hsn ?? ""} onChange={(event) => setProduct({ ...product, hsn: event.target.value || null })} /></div>
+           <Textarea label="Details JSON" hint="Optional defaults for lens type, index, coating, or frame details" value={product.details_json ?? ""} onChange={(event) => setProduct({ ...product, details_json: event.target.value || null })} />
+           <Button className="mt-5" variant="primary" type="submit" disabled={busy || !product.category_id} loading={busy}>{editingProduct ? "Save product" : "Add product"}</Button>
         </form>
       </div>
 
       {error ? <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
       <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-3"><h3 className="font-medium">Categories</h3>{categories.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded-token border border-border p-4"><div><p className="font-medium">{item.name}</p><p className="mt-1 text-xs text-muted">{item.kind} · {item.gst_rate_bp} bp{item.requires_rx ? " · Rx required" : ""}</p></div><div className="flex gap-2"><button className={quietButtonClass} type="button" onClick={() => editCategory(item)}>Edit</button><button className={quietButtonClass} type="button" onClick={() => void toggleCategory(item)}>{item.active ? "Deactivate" : "Activate"}</button></div></div>)}</div>
-        <div className="space-y-3"><h3 className="font-medium">Products</h3>{products.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded-token border border-border p-4"><div><p className="font-medium">{item.name}</p><p className="mt-1 text-xs text-muted">{categories.find((category) => category.id === item.category_id)?.name ?? "Unknown category"} · {item.default_price_paise} paise</p></div><div className="flex gap-2"><button className={quietButtonClass} type="button" onClick={() => editProduct(item)}>Edit</button><button className={quietButtonClass} type="button" onClick={() => void toggleProduct(item)}>{item.active ? "Deactivate" : "Activate"}</button></div></div>)}</div>
+         <div className="space-y-3"><h3 className="font-medium">Categories</h3>{categories.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded-token border border-border p-4"><div><p className="font-medium">{item.name}</p><p className="mt-1 text-xs text-muted">{item.kind} · {item.gst_rate_bp} bp{item.requires_rx ? " · Rx required" : ""}</p></div><div className="flex gap-2"><Button variant="secondary" size="sm" type="button" onClick={() => editCategory(item)}>Edit</Button><Button variant="secondary" size="sm" type="button" onClick={() => void toggleCategory(item)}>{item.active ? "Deactivate" : "Activate"}</Button></div></div>)}</div>
+         <div className="space-y-3"><h3 className="font-medium">Products</h3>{products.map((item) => <div key={item.id} className="flex items-center justify-between gap-3 rounded-token border border-border p-4"><div><p className="font-medium">{item.name}</p><p className="mt-1 text-xs text-muted">{categories.find((category) => category.id === item.category_id)?.name ?? "Unknown category"} · {item.default_price_paise} paise</p></div><div className="flex gap-2"><Button variant="secondary" size="sm" type="button" onClick={() => editProduct(item)}>Edit</Button><Button variant="secondary" size="sm" type="button" onClick={() => void toggleProduct(item)}>{item.active ? "Deactivate" : "Activate"}</Button></div></div>)}</div>
       </div>
       <div className="rounded-token border border-border bg-bg/50 p-5"><h3 className="font-medium">Catalog options</h3><p className="mt-2 text-sm text-muted">Default lens types, indexes, and coatings are available to later sale screens.</p><p className="mt-3 text-xs text-muted">{options.lensTypes.length} lens types · {options.indexes.length} indexes · {options.coatings.length} coatings configured</p></div>
     </div>
@@ -460,11 +445,11 @@ function BrandingSection({ theme, onSaved, notify }: { theme: Theme; onSaved: (t
 
   return (
     <form className="space-y-6" onSubmit={(event) => void save(event)}>
-      <div className="grid gap-4 sm:grid-cols-2"><Field label="App name"><input className={inputClass} required value={draft.appName} onChange={(event) => setDraft({ ...draft, appName: event.target.value })} /></Field><Field label="Accent colour" hint={themeContrast ? `Light ${lightAccent} · Dark ${darkAccent}` : "This colour fails WCAG AA in one or both modes"}><div className="mt-2 flex h-12 items-center gap-3 rounded-token border border-rule bg-surface px-2"><input className="h-8 w-12 rounded border-0 bg-transparent" type="color" value={draft.accent} onChange={(event) => setDraft({ ...draft, accent: event.target.value })} /><input className="min-w-0 flex-1 bg-transparent px-2 text-base uppercase outline-none" value={draft.accent} onChange={(event) => setDraft({ ...draft, accent: event.target.value })} /></div></Field><Field label="Default mode"><select className={inputClass} value={draft.defaultMode} onChange={(event) => setDraft({ ...draft, defaultMode: event.target.value as ThemeUpdate["defaultMode"] })}><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></Field></div>
+      <div className="grid gap-4 sm:grid-cols-2"><Input label="App name" required value={draft.appName} onChange={(event) => setDraft({ ...draft, appName: event.target.value })} /><Field label="Accent colour" hint={themeContrast ? `Light ${lightAccent} · Dark ${darkAccent}` : "This colour fails WCAG AA in one or both modes"}><ColorInput value={draft.accent} showText onChange={(event) => setDraft({ ...draft, accent: event.target.value })} /></Field><Select label="Default mode" value={draft.defaultMode} onChange={(event) => setDraft({ ...draft, defaultMode: event.target.value as ThemeUpdate["defaultMode"] })}><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></Select></div>
       <div><p className="text-sm font-medium">App logo</p><div className="mt-2"><LogoPicker value={draft.logoDataUrl} onChange={(value) => setDraft({ ...draft, logoDataUrl: value })} /></div></div>
-       <div className="grid gap-4 sm:grid-cols-2"><div className="branding-preview-light rounded-token border border-rule p-5" style={{ borderTopColor: lightAccent ?? undefined }}><p className="font-display text-lg font-bold">{draft.appName}</p><p className="mt-2 text-sm">Light preview</p><button className="mt-4 min-h-11 rounded-token px-4 text-sm font-semibold" style={{ background: lightAccent ?? undefined, color: bestContrastText(lightAccent ?? "") ?? undefined }} type="button">Primary action</button></div><div className="branding-preview-dark rounded-token border border-rule p-5" style={{ borderTopColor: darkAccent ?? undefined }}><p className="font-display text-lg font-bold">{draft.appName}</p><p className="mt-2 text-sm">Dark preview</p><button className="mt-4 min-h-11 rounded-token px-4 text-sm font-semibold" style={{ background: darkAccent ?? undefined, color: bestContrastText(darkAccent ?? "") ?? undefined }} type="button">Primary action</button></div></div>
+       <div className="grid gap-4 sm:grid-cols-2"><div className="branding-preview-light rounded-token border border-rule p-5" style={{ borderTopColor: lightAccent ?? undefined }}><p className="font-display text-lg font-bold">{draft.appName}</p><p className="mt-2 text-sm">Light preview</p><Button className="mt-4" variant="primary" style={{ background: lightAccent ?? undefined, color: bestContrastText(lightAccent ?? "") ?? undefined }} type="button">Primary action</Button></div><div className="branding-preview-dark rounded-token border border-rule p-5" style={{ borderTopColor: darkAccent ?? undefined }}><p className="font-display text-lg font-bold">{draft.appName}</p><p className="mt-2 text-sm">Dark preview</p><Button className="mt-4" variant="primary" style={{ background: darkAccent ?? undefined, color: bestContrastText(darkAccent ?? "") ?? undefined }} type="button">Primary action</Button></div></div>
       {error ? <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
-       <button className={buttonClass} type="submit" disabled={busy || !themeContrast}>{busy ? "Saving…" : "Save branding"}</button>
+       <Button variant="primary" type="submit" disabled={busy || !themeContrast} loading={busy}>{busy ? "Saving…" : "Save branding"}</Button>
     </form>
   );
 }
@@ -493,7 +478,7 @@ function TaxSection({ general, options, onSaved, notify }: { general: GeneralSet
   function listValue(value: string[]): string { return value.join("\n"); }
   function parseList(value: string): string[] { return value.split("\n").map((item) => item.trim()).filter(Boolean); }
 
-  return <form className="space-y-6" onSubmit={(event) => void save(event)}><div className="grid gap-4 sm:grid-cols-2"><Field label="App name default"><input className={inputClass} value={generalDraft.appName} onChange={(event) => setGeneralDraft({ ...generalDraft, appName: event.target.value })} /></Field><Field label="Invoice default format"><input className={inputClass} value={generalDraft.invoiceDefaultFormat} onChange={(event) => setGeneralDraft({ ...generalDraft, invoiceDefaultFormat: event.target.value })} /></Field><Field label="Default paper size"><select className={inputClass} value={generalDraft.invoiceDefaultPaperSize} onChange={(event) => setGeneralDraft({ ...generalDraft, invoiceDefaultPaperSize: event.target.value as GeneralSettings["invoiceDefaultPaperSize"] })}><option value="A4">A4</option><option value="THERMAL80">Thermal 80 mm</option></select></Field><label className="flex min-h-11 items-center gap-3 rounded-token border border-border px-3 text-sm"><input type="checkbox" checked={generalDraft.defaultTaxInclusive} onChange={(event) => setGeneralDraft({ ...generalDraft, defaultTaxInclusive: event.target.checked })} /> New shops default to tax-inclusive prices</label></div><div className="grid gap-4 md:grid-cols-3"><Field label="Lens types" hint="One option per line"><textarea className={textareaClass} value={listValue(optionsDraft.lensTypes)} onChange={(event) => setOptionsDraft({ ...optionsDraft, lensTypes: parseList(event.target.value) })} /></Field><Field label="Indexes" hint="One option per line"><textarea className={textareaClass} value={listValue(optionsDraft.indexes)} onChange={(event) => setOptionsDraft({ ...optionsDraft, indexes: parseList(event.target.value) })} /></Field><Field label="Coatings" hint="One option per line"><textarea className={textareaClass} value={listValue(optionsDraft.coatings)} onChange={(event) => setOptionsDraft({ ...optionsDraft, coatings: parseList(event.target.value) })} /></Field></div>{error ? <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}<button className={buttonClass} type="submit" disabled={busy}>{busy ? "Saving…" : "Save defaults"}</button></form>;
+  return <form className="space-y-6" onSubmit={(event) => void save(event)}><div className="grid gap-4 sm:grid-cols-2"><Input label="App name default" value={generalDraft.appName} onChange={(event) => setGeneralDraft({ ...generalDraft, appName: event.target.value })} /><Input label="Invoice default format" value={generalDraft.invoiceDefaultFormat} onChange={(event) => setGeneralDraft({ ...generalDraft, invoiceDefaultFormat: event.target.value })} /><Select label="Default paper size" value={generalDraft.invoiceDefaultPaperSize} onChange={(event) => setGeneralDraft({ ...generalDraft, invoiceDefaultPaperSize: event.target.value as GeneralSettings["invoiceDefaultPaperSize"] })}><option value="A4">A4</option><option value="THERMAL80">Thermal 80 mm</option></Select><Checkbox checked={generalDraft.defaultTaxInclusive} onChange={(event) => setGeneralDraft({ ...generalDraft, defaultTaxInclusive: event.target.checked })}>New shops default to tax-inclusive prices</Checkbox></div><div className="grid gap-4 md:grid-cols-3"><Textarea label="Lens types" hint="One option per line" value={listValue(optionsDraft.lensTypes)} onChange={(event) => setOptionsDraft({ ...optionsDraft, lensTypes: parseList(event.target.value) })} /><Textarea label="Indexes" hint="One option per line" value={listValue(optionsDraft.indexes)} onChange={(event) => setOptionsDraft({ ...optionsDraft, indexes: parseList(event.target.value) })} /><Textarea label="Coatings" hint="One option per line" value={listValue(optionsDraft.coatings)} onChange={(event) => setOptionsDraft({ ...optionsDraft, coatings: parseList(event.target.value) })} /></div>{error ? <p className="rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}<Button variant="primary" type="submit" disabled={busy} loading={busy}>{busy ? "Saving…" : "Save defaults"}</Button></form>;
 }
 
 function AuditSection({ entries }: { entries: AuditEntry[] }) {
@@ -564,7 +549,7 @@ export function SettingsPage() {
   function notify(message: string) { setNotice(message); window.setTimeout(() => setNotice(null), 2600); }
 
   if (loading) return <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8"><p className="text-sm text-muted">Loading settings…</p></main>;
-  if (error) return <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8"><section className="rounded-token border border-danger/30 bg-danger/10 p-5"><h1 className="font-semibold">Settings unavailable</h1><p className="mt-2 text-sm text-danger">{error}</p><button className={`${buttonClass} mt-5`} type="button" onClick={() => void loadAll()}>Try again</button></section></main>;
+  if (error) return <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8"><section className="rounded-token border border-danger/30 bg-danger/10 p-5"><h1 className="font-semibold">Settings unavailable</h1><p className="mt-2 text-sm text-danger">{error}</p><Button className="mt-5" variant="primary" type="button" onClick={() => void loadAll()}>Try again</Button></section></main>;
 
-  return <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12"><div className="flex flex-col gap-8 lg:flex-row"><aside className="lg:w-64 lg:shrink-0"><p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">Admin settings</p><h1 className="mt-3 text-3xl font-semibold tracking-tight">Make the workspace yours.</h1><nav className="mt-8 space-y-1">{sectionLabels.map((item) => <button key={item.id} className={`w-full rounded-token px-4 py-3 text-left ${section === item.id ? "bg-accent/10 text-accent" : "text-muted hover:bg-surface hover:text-text"}`} type="button" onClick={() => setSection(item.id)}><span className="block text-sm font-medium">{item.label}</span><span className="mt-1 block text-xs leading-5 opacity-80">{item.description}</span></button>)}</nav></aside><section className="min-w-0 flex-1 rounded-token border border-border bg-surface/90 p-6 shadow-soft sm:p-8">{selectedSection ? <SectionHeading title={selectedSection.label} description={selectedSection.description} /> : null}<div className="mt-8">{section === "home" ? <div className="grid gap-4 sm:grid-cols-2">{sectionLabels.map((item) => <button key={item.id} className="rounded-token border border-border p-5 text-left hover:bg-bg" type="button" onClick={() => setSection(item.id)}><p className="font-medium">{item.label}</p><p className="mt-2 text-sm leading-6 text-muted">{item.description}</p></button>)}</div> : null}{section === "shops" ? <ShopsSection shops={shops} onChange={loadAll} notify={notify} /> : null}{section === "users" ? <UsersSection users={users} shops={shops} onChange={loadAll} notify={notify} /> : null}{section === "catalog" ? <CatalogSection categories={categories} products={products} options={catalogOptions} onChange={loadAll} notify={notify} /> : null}{section === "branding" ? <BrandingSection theme={theme} onSaved={setTheme} notify={notify} /> : null}{section === "tax" ? <TaxSection general={general} options={catalogOptions} onSaved={(value, nextOptions) => { setGeneral(value); setCatalogOptions(nextOptions); }} notify={notify} /> : null}{section === "backup" ? <div className="rounded-token border border-border bg-bg/50 p-5"><p className="font-medium">Backup and export</p><p className="mt-2 text-sm leading-6 text-muted">The export workspace is reserved for a later phase. No data is changed here.</p></div> : null}{section === "audit" ? <AuditSection entries={audit} /> : null}</div></section></div>{notice ? <div className="fixed bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-full bg-text px-5 py-3 text-sm text-surface shadow-soft" role="status">{notice}</div> : null}</main>;
+  return <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12"><div className="flex flex-col gap-8 lg:flex-row"><aside className="lg:w-64 lg:shrink-0"><p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">Admin settings</p><h1 className="mt-3 text-3xl font-semibold tracking-tight">Make the workspace yours.</h1><nav className="mt-8 space-y-1">{sectionLabels.map((item) => <ActionCard key={item.id} className="w-full" variant="navigation" selected={section === item.id} type="button" onClick={() => setSection(item.id)}><span className="block text-sm font-medium">{item.label}</span><span className="mt-1 block text-xs leading-5 opacity-80">{item.description}</span></ActionCard>)}</nav></aside><section className="min-w-0 flex-1 rounded-token border border-border bg-surface/90 p-6 sm:p-8">{selectedSection ? <SectionHeading title={selectedSection.label} description={selectedSection.description} /> : null}<div className="mt-8">{section === "home" ? <div className="grid gap-4 sm:grid-cols-2">{sectionLabels.map((item) => <ActionCard key={item.id} className="p-5" type="button" onClick={() => setSection(item.id)}><p className="font-medium">{item.label}</p><p className="mt-2 text-sm leading-6 text-muted">{item.description}</p></ActionCard>)}</div> : null}{section === "shops" ? <ShopsSection shops={shops} onChange={loadAll} notify={notify} /> : null}{section === "users" ? <UsersSection users={users} shops={shops} onChange={loadAll} notify={notify} /> : null}{section === "catalog" ? <CatalogSection categories={categories} products={products} options={catalogOptions} onChange={loadAll} notify={notify} /> : null}{section === "branding" ? <BrandingSection theme={theme} onSaved={setTheme} notify={notify} /> : null}{section === "tax" ? <TaxSection general={general} options={catalogOptions} onSaved={(value, nextOptions) => { setGeneral(value); setCatalogOptions(nextOptions); }} notify={notify} /> : null}{section === "backup" ? <div className="rounded-token border border-border bg-bg/50 p-5"><p className="font-medium">Backup and export</p><p className="mt-2 text-sm leading-6 text-muted">The export workspace is reserved for a later phase. No data is changed here.</p></div> : null}{section === "audit" ? <AuditSection entries={audit} /> : null}</div></section></div>{notice ? <div className="fixed bottom-5 left-1/2 z-10 -translate-x-1/2 rounded-full bg-text px-5 py-3 text-sm text-surface" role="status">{notice}</div> : null}</main>;
 }
