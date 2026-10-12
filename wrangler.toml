@@ -1,0 +1,15 @@
+name = "optical-pos"
+main = "src/index.ts"
+compatibility_date = "2026-10-11"
+workers_dev = true
+
+[assets]
+directory = "./web/dist/"
+not_found_handling = "single-page-application"
+run_worker_first = [ "/api/*" ]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "optical-pos"
+database_id = "895bcd28-0418-4a8f-8ca1-96d6d8f00ec4"
+migrations_dir = "migrations"
