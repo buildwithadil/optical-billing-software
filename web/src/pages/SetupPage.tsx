@@ -41,7 +41,7 @@ export function SetupPage() {
     <main className="flex min-h-screen items-center justify-center bg-bg px-5 py-10 text-text">
       <section className="w-full max-w-md rounded-token border border-rule bg-surface p-7 sm:p-10">
         <div className="mb-8">
-          <p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">{theme.appName}</p>
+          <p className="text-sm text-muted">{theme.appName}</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight">Set up your workspace</h1>
           <p className="mt-3 text-sm leading-6 text-muted">Create the first administrator account to begin.</p>
         </div>

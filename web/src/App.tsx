@@ -1,5 +1,6 @@
-import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useNavigate } from "react-router-dom";
-import { ChartNoAxesColumn, House, LogOut, Settings, Users } from "lucide-react";
+import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { ChartNoAxesColumn, House, LogOut, Settings, Users, WalletCards } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { AdminCheckPage } from "./pages/AdminCheckPage";
 import { CustomerDetailPage } from "./pages/CustomerDetailPage";
@@ -19,7 +20,7 @@ import { BackupPage } from "./pages/BackupPage";
 import { InvoicePage } from "./pages/InvoicePage";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
 import { PwaStatus } from "./components/PwaStatus";
-import { Button } from "./components/ui";
+import { Button, Select } from "./components/ui";
 
 function AuthErrorPage() {
   const { error, retry } = useAuth();
@@ -68,8 +69,17 @@ function AdminRoute() {
 
 function AppShell() {
   const { theme } = useTheme();
-  const { user, isBusy, logout } = useAuth();
+  const { user, shops, activeShopId, setActiveShopId, isBusy, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => { window.removeEventListener("online", onOnline); window.removeEventListener("offline", onOffline); };
+  }, []);
 
   async function signOut() {
     await logout();
@@ -80,18 +90,20 @@ function AppShell() {
     { to: "/", label: "Home", icon: House },
     { to: "/sales", label: "Sales", icon: ChartNoAxesColumn },
     { to: "/customers", label: "Customers", icon: Users },
+    { to: "/reports", label: "Reports", icon: WalletCards },
     ...(user?.role === "admin" ? [{ to: "/settings", label: "Settings", icon: Settings }] : [])
   ];
+  const pageTitle = location.pathname.startsWith("/sales/") ? "Sale detail" : location.pathname.startsWith("/customers/") ? "Customer" : navItems.find((item) => item.to === location.pathname)?.label ?? theme.appName;
   return (
     <div className="min-h-screen bg-bg text-fg">
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-rule bg-bg px-5 py-6 lg:flex lg:flex-col">
         <div className="px-3"><p className="font-display text-xl font-bold">{theme.appName}</p><p className="mt-1 text-sm text-muted">{user?.name}</p></div>
         <nav className="mt-10 space-y-1" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-12 items-center gap-3 rounded-token px-3 text-sm font-semibold ${isActive ? "bg-fg text-bg" : "text-muted hover:bg-surface hover:text-fg"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
-        <div className="mt-auto border-t border-rule pt-4"><Button className="w-full justify-start" variant="ghost" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-5" />{isBusy ? "Signing out" : "Sign out"}</Button></div>
+        <div className="mt-auto border-t border-rule pt-4"><p className="px-3 text-sm font-medium">{user?.name}</p><Button className="mt-2 w-full justify-start px-3" variant="ghost" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-5" />{isBusy ? "Signing out" : "Sign out"}</Button></div>
       </aside>
-      <header className="border-b border-rule bg-bg lg:pl-64"><div className="mx-auto flex min-h-16 max-w-[960px] items-center justify-between gap-4 px-5 sm:px-8"><div className="lg:hidden"><p className="font-display text-lg font-bold">{theme.appName}</p><p className="text-sm text-muted">{user?.name}</p></div><div className="ml-auto flex items-center gap-2"><Button className="lg:hidden" variant="secondary" size="sm" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-4" />{isBusy ? "Signing out" : "Sign out"}</Button></div></div></header>
+      <header className="border-b border-rule bg-bg lg:pl-64"><div className="mx-auto flex min-h-16 max-w-[1100px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"><p className="font-display text-lg font-bold lg:hidden">{pageTitle}</p><div className="ml-auto flex items-center gap-3">{!online ? <span className="offline-status" aria-live="polite">Offline</span> : null}{shops.length > 1 ? <Select aria-label="Change shop" unwrapped controlSize="sm" className="max-w-44" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}<Button className="lg:hidden" variant="ghost" size="icon" aria-label="Profile" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-4" /></Button></div></div></header>
       <main className="pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pl-64 lg:pb-0"><Outlet /></main>
-      <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-4" : "grid-cols-3"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "text-fg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
+      <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-5" : "grid-cols-4"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "bg-fg text-bg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
     </div>
   );
 }

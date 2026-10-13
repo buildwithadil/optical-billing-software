@@ -30,7 +30,7 @@ export function Button({ variant = "secondary", size = "default", loading = fals
   return (
     <button
       {...props}
-      className={`inline-flex items-center justify-center gap-2 rounded-token transition-opacity duration-150 ease-out focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 ${sizing} ${styles} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-none transition-opacity duration-150 ease-out focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 ${sizing} ${styles} ${className}`}
       disabled={disabled || loading}
     >
       {loading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : icon}
