@@ -138,6 +138,7 @@
     background: rgb(var(--bg));
     color: rgb(var(--text));
   }
+  .invoice-phone-preview { display: none; }
 
   .invoice-toolbar {
     display: flex;
@@ -258,5 +259,11 @@
     .invoice-page[data-paper-size="THERMAL80"] .invoice-logo { width: 36px; height: 36px; }
     .invoice-page[data-paper-size="THERMAL80"] .invoice-shop-name { font-size: 13pt; }
     .invoice-page[data-paper-size="THERMAL80"] .invoice-watermark { font-size: 26pt; }
+  }
+  @media screen and (max-width: 640px) {
+    .invoice-screen { padding: 16px; }
+    .invoice-toolbar { margin-bottom: 16px; }
+    .invoice-phone-preview { display: block; }
+    .invoice-page { display: none; }
   }
 }

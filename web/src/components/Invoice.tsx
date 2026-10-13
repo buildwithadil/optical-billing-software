@@ -94,6 +94,14 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
         </div>
       </div>
 
+      <section className="invoice-phone-preview no-print" aria-label="Invoice phone preview">
+        <p className="text-sm text-muted">{shop.name}</p>
+        <h1 className="mt-1 font-display text-2xl font-bold">{sale.invoice_no}</h1>
+        <div className="mt-5 divide-y divide-rule border-y border-rule">{sale.items.map((item) => <div className="flex justify-between gap-4 py-4" key={item.id}><span><strong>{item.name}</strong><span className="mt-1 block text-sm text-muted">{item.qty} × {formatINR(item.unit_price_paise)}</span></span><strong>{formatINR(item.line_total_paise)}</strong></div>)}</div>
+        <div className="mt-5 space-y-2 border-b border-rule pb-5 text-sm"><div className="flex justify-between"><span className="text-muted">Subtotal</span><span>{formatINR(sale.subtotal_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Discount</span><span>− {formatINR(sale.discount_paise)}</span></div><div className="flex justify-between text-lg font-bold"><span>Total</span><span>{formatINR(sale.total_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Balance due</span><span>{formatINR(sale.balance_paise)}</span></div></div>
+        <div className="mt-5 flex gap-2"><Button variant="primary" type="button" onClick={() => window.print()}>Print / Save PDF</Button><Button variant="secondary" type="button" onClick={onNewSale}>New sale</Button></div>
+      </section>
+
       <article className="invoice-page" data-paper-size={shop.paper_size} style={invoiceStyle}>
         {sale.status === "cancelled" ? <div className="invoice-watermark" aria-hidden="true">CANCELLED</div> : null}
         <header className="invoice-header">
