@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, apiRequest } from "../lib/api";
-import { Badge, Button, EmptyState, ListRow, MoneyText, SearchField, Select, Skeleton } from "../components/ui";
+import { Badge, Button, EmptyState, ListRow, MoneyText, Page, SearchField, Skeleton } from "../components/ui";
 
 interface DueRow { customer_id: string; customer_name: string; customer_phone: string; due_paise: number; sale_count: number; }
 interface SaleRow { id: string; invoice_no: string; customer_name: string; customer_phone: string; total_paise: number; payment_status: "Paid" | "Due" | "Cancelled"; created_at: string; }
@@ -19,7 +19,7 @@ export function HomePage() {
 }
 
 function ShopHome() {
-  const { user, shops, activeShopId, setActiveShopId } = useAuth();
+  const { user, shops, activeShopId } = useAuth();
   const navigate = useNavigate();
   const [dues, setDues] = useState<DueRow[]>([]);
   const [sales, setSales] = useState<SaleRow[]>([]);
@@ -66,16 +66,15 @@ function ShopHome() {
   if (!user) return null;
 
   return (
-    <main className="mx-auto max-w-[960px] px-5 py-8 sm:px-8 sm:py-12">
+    <Page width="list" className="py-8 sm:py-10">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div><p className="text-sm text-muted">{displayDate(new Date())}</p><h1 className="mt-1 font-display text-3xl font-bold">{activeShop?.name ?? "Billing workspace"}</h1></div>
-        {shops.length > 1 ? <Select label="Change shop" controlSize="sm" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}
       </header>
       {!activeShop ? <EmptyState title="No shop available" description={user.role === "admin" ? "Add or activate a shop in Settings to start billing." : "Ask an admin to assign you an active shop."} /> : <>
-        <Button className="mt-8 w-full" variant="primary" type="button" icon={<ArrowRight className="size-5" />} onClick={() => navigate("/sale/new")}>New sale</Button>
+        <Button className="mt-8 min-h-14 w-full" variant="primary" type="button" icon={<ArrowRight className="size-5" />} onClick={() => navigate("/sale/new")}>New sale</Button>
         <section className="mt-8 grid gap-3 sm:grid-cols-2" aria-busy={loading}>
           <div className="rounded-token border border-rule bg-surface p-4">
-            <p className="text-[13px] text-muted">Today</p>
+            <p className="text-[13px] text-muted">Billed today</p>
             {loading ? <Skeleton className="mt-2 h-9" /> : <p className="mt-2 font-display text-3xl font-bold">{error ? "—" : <MoneyText paise={billedToday} />}</p>}
             <p className="mt-1 text-sm text-muted">Billed today at {activeShop.name} · IST</p>
           </div>
@@ -99,6 +98,6 @@ function ShopHome() {
           {loading ? <Skeleton className="mt-4 h-16" /> : !error && (dues.length === 0 ? <EmptyState title="No balances due" description="Outstanding customer balances will appear here." /> : <div className="mt-4">{dues.map((due) => <ListRow key={due.customer_id} href={`/customers/${due.customer_id}`} title={due.customer_name} subtitle={`${due.customer_phone} · ${due.sale_count} sale${due.sale_count === 1 ? "" : "s"}`} value={<MoneyText paise={due.due_paise} />} />)}</div>)}
         </section>
       </>}
-    </main>
+    </Page>
   );
 }
