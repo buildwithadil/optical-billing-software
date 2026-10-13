@@ -6,7 +6,7 @@ import { PaymentPanel, type PaymentPayload, type PaymentSubmissionResult } from 
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { cacheSale, readCachedSale, type SaleResponse } from "../lib/sales";
-import { Badge, Button, Input, SegmentedControl, Textarea } from "../components/ui";
+import { Badge, Button, Input, Page, SegmentedControl, Textarea } from "../components/ui";
 
 function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Unable to reach the Worker. Please try again.";
@@ -113,7 +113,7 @@ export function SaleDetailPage() {
 
   if (loading || !sale || !shop) return <main className="mx-auto max-w-3xl px-5 py-12 text-sm text-muted">{error ?? "Loading sale…"}</main>;
 
-  return <main className="mx-auto max-w-[720px] px-5 py-8 pb-14 sm:px-8 sm:py-12">
+  return <Page width="form" className="py-8 pb-14 sm:py-12">
     <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="ghost" type="button" onClick={() => navigate(-1)}>Back</Button><Button variant="secondary" type="button" onClick={() => navigate(`/invoice/${sale.id}`)}>Print / Save PDF</Button></div>
     <div className="mt-5 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted">{shop.name}</p><h1 className="mt-1 font-display text-3xl font-bold tracking-tight">{sale.invoice_no}</h1><p className="mt-2 text-sm text-muted">{sale.customer_snapshot.name} · {sale.customer_snapshot.phone}</p></div>{statusBadge(sale.payment_status)}</div>
     {error ? <p className="mt-5 rounded-token bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
@@ -122,5 +122,5 @@ export function SaleDetailPage() {
     {sale.status === "cancelled" && sale.cancel_reason ? <p className="mt-5 rounded-token bg-muted/10 px-4 py-3 text-sm text-muted">Cancellation reason: {sale.cancel_reason}</p> : null}
     {user?.role === "admin" && sale.status === "active" ? <section className="mt-6 flex flex-wrap gap-3"><Button variant="danger" type="button" onClick={() => setSheet("cancel")}>Cancel sale</Button><Button variant="secondary" type="button" onClick={() => setSheet("refund")}>Refund payment</Button></section> : null}
     {sheet ? <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/30 p-4 sm:items-center"><section className="w-full max-w-md rounded-token border border-border bg-surface p-6" role="dialog" aria-modal="true"><div className="flex items-center justify-between gap-4"><h2 className="text-xl font-semibold">{sheet === "cancel" ? "Cancel sale" : "Refund payment"}</h2><Button className="min-w-11" variant="ghost" type="button" onClick={() => setSheet(null)} aria-label="Close">×</Button></div>{sheet === "cancel" ? <><p className="mt-3 text-sm text-muted">The invoice number stays reserved and the sale will be marked Cancelled.</p><Textarea className="mt-5" label="Reason" value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} /><Button className="mt-5 w-full" variant="danger" type="button" disabled={busy || !cancelReason.trim()} onClick={() => void cancel()}>{busy ? "Cancelling…" : "Confirm cancellation"}</Button></> : <><p className="mt-3 text-sm text-muted">Current paid amount: {formatINR(sale.paid_paise)}.</p><Input className="mt-5" label="Refund amount (₹)" inputMode="decimal" type="number" min="0.01" step="0.01" value={refundAmount} onChange={(event) => setRefundAmount(event.target.value)} /><SegmentedControl className="mt-4" label="Refund method" value={refundMethod} options={[{ value: "cash", label: "Cash" }, { value: "upi", label: "UPI" }]} onChange={setRefundMethod} /><div className="mt-5 flex justify-end gap-3"><Button variant="secondary" type="button" onClick={() => setSheet(null)}>Close</Button><Button variant="primary" type="button" disabled={busy} onClick={() => void refund()}>{busy ? "Refunding…" : "Confirm refund"}</Button></div></>}</section></div> : null}
-  </main>;
+  </Page>;
 }

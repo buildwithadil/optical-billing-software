@@ -227,6 +227,10 @@ A simple list of sections (Shops, Users, Catalog, Branding, Tax & invoice, Backu
 - Secondary: "Change amount". If there is no UPI ID on the shop: a neutral message and, for admins only, a link to Settings.
 - Brightness: show the panel at full width on phones so it scans from a distance.
 
+## 10. v2 changes
+
+- UI v2 uses zero-radius controls, shared `Page` containers, a five-item navigation model, and a four-step sale wizard with a readable phone invoice preview.
+
 ---
 
 ## 10. Motion
