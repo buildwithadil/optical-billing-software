@@ -3,36 +3,35 @@ import { Link } from "react-router-dom";
 import { formatINR } from "../../../shared/money";
 import { ApiError, apiRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
-import { Button, EmptyState, Input, ListRow, MoneyText, Select, Skeleton } from "../components/ui";
+import { Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton } from "../components/ui";
 
 interface ReportRow { shop_id: string; shop_name: string; sale_count: number; total_billed_paise: number; cash_received_paise: number; upi_received_paise: number; refunds_paise: number; dues_collected_paise: number; balance_due_paise: number; }
 interface ReportResponse { from: string; to: string; shops: ReportRow[]; totals: Omit<ReportRow, "shop_id" | "shop_name">; }
 function todayIst(): string { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()); }
 
 export function ReportsPage() {
-  const { shops, user, activeShopId, setActiveShopId } = useAuth();
+  const { shops, user, activeShopId } = useAuth();
   const [from, setFrom] = useState(todayIst);
   const [to, setTo] = useState(todayIst);
   const [range, setRange] = useState(() => ({ from: todayIst(), to: todayIst(), revision: 0 }));
   const activeShop = shops.find((shop) => shop.id === activeShopId);
   const dayOnly = user?.role === "shopkeeper";
+  useEffect(() => { setRange((current) => ({ from, to: dayOnly ? from : to, revision: current.revision + 1 })); }, [from, to, dayOnly, activeShopId]);
 
   return (
-    <main className="mx-auto max-w-[960px] px-5 py-8 sm:px-8 sm:py-12">
+    <Page width="list" className="py-8 sm:py-10">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div><p className="text-sm text-muted">{activeShop?.name ?? "Operations"}</p><h1 className="mt-1 font-display text-3xl font-bold">Reports</h1><p className="mt-2 text-sm text-muted">Sales and payments for the active shop. Dates are in IST.</p></div>
+        <div><h1 className="font-display text-3xl font-bold">Reports</h1><p className="mt-1 text-sm text-muted">{activeShop?.name ?? ""}</p></div>
         <Link className="text-sm underline" to="/sales">View sales</Link>
       </header>
       {!activeShop ? <EmptyState title="No shop available" description="An active assigned shop is required to view reports." /> : <>
-        <form className="mt-8 grid gap-4 rounded-token border border-rule bg-surface p-5 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); setRange((current) => ({ from, to: dayOnly ? from : to, revision: current.revision + 1 })); }}>
+        <div className="mt-8 grid gap-4 border-y border-rule py-5 sm:grid-cols-2">
           <Input label={dayOnly ? "Date" : "From"} type="date" required max={dayOnly ? undefined : to} value={from} onChange={(event) => setFrom(event.target.value)} />
           {!dayOnly ? <Input label="To" type="date" required min={from} value={to} onChange={(event) => setTo(event.target.value)} /> : null}
-          {shops.length > 1 ? <Select label="Change shop" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option value={shop.id} key={shop.id}>{shop.name}</option>)}</Select> : null}
-          <Button className="self-end" variant="primary" type="submit">Run report</Button>
-        </form>
+        </div>
         <ReportResults key={JSON.stringify([activeShopId, range])} shopId={activeShop.id} from={range.from} to={dayOnly ? range.from : range.to} />
       </>}
-    </main>
+    </Page>
   );
 }
 
@@ -61,7 +60,7 @@ function ReportResults({ shopId, from, to }: { shopId: string; from: string; to:
     {error ? <section className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-5 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3" type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</Button></section> : null}
     {loading ? <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Loading report">{[1, 2, 3, 4, 5, 6].map((item) => <Skeleton className="h-24" key={item} />)}</div> : null}
     {!loading && report ? <>
-      <section className="mt-8 grid gap-3 sm:grid-cols-3">{metrics.map(([label, value]) => <div className="rounded-token border border-rule bg-surface p-4" key={label}><p className="text-[13px] text-muted">{label}</p><p className="mt-2 font-display text-2xl font-bold"><MoneyText paise={value} /></p></div>)}</section>
+      <section className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">{metrics.map(([label, value]) => <div className="border border-rule bg-surface p-4" key={label}><p className="text-[13px] text-muted">{label}</p><p className="mt-2 font-display text-2xl font-bold"><MoneyText paise={value} /></p></div>)}</section>
       <section className="mt-10"><h2 className="font-display text-xl font-bold">Shop summary</h2><p className="mt-1 text-sm text-muted">{report.totals.sale_count} sale{report.totals.sale_count === 1 ? "" : "s"} from {report.from} to {report.to}</p>{report.shops.length === 0 ? <EmptyState title="No activity recorded" description="Choose another date or shop." /> : <div className="mt-4">{report.shops.map((row) => <ListRow key={row.shop_id} title={row.shop_name} subtitle={`${row.sale_count} sale${row.sale_count === 1 ? "" : "s"} · Cash ${formatINR(row.cash_received_paise)} · UPI ${formatINR(row.upi_received_paise)}`} value={<MoneyText paise={row.total_billed_paise} />} />)}</div>}</section>
     </> : null}
   </>;
