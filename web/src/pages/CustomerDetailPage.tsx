@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { customerDetailSchema, customerSchema, type CustomerDetail } from "../../../shared/schemas";
+import { formatINR } from "../../../shared/money";
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { formatAxis, formatRxValue, type PrescriptionInput } from "../../../shared/rx";
 import { RxForm, emptyPrescription } from "../components/RxForm";

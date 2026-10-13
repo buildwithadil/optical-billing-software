@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, apiRequest } from "../lib/api";
-import { Badge, Button, EmptyState, Input, Page, SearchField, SegmentedControl, Skeleton } from "../components/ui";
+import { Badge, Button, EmptyState, Input, MoneyText, Page, SearchField, SegmentedControl, Skeleton } from "../components/ui";
 
 interface SaleRow {
   id: string;

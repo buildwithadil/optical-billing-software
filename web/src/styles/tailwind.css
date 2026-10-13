@@ -1642,10 +1642,6 @@ button,
   min-width: 2.75rem;
 }
 
-.max-w-2xl {
-  max-width: 42rem;
-}
-
 .max-w-3xl {
   max-width: 48rem;
 }
@@ -1664,10 +1660,6 @@ button,
 
 .max-w-\[560px\] {
   max-width: 560px;
-}
-
-.max-w-\[720px\] {
-  max-width: 720px;
 }
 
 .max-w-\[calc\(100\%-2rem\)\] {
@@ -1944,10 +1936,6 @@ button,
 
 .break-all {
   word-break: break-all;
-}
-
-.rounded {
-  border-radius: 0.25rem;
 }
 
 .rounded-full {
