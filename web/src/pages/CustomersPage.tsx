@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { customerCreateSchema, customerListResponseSchema, type Customer } from "../../../shared/schemas";
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
-import { Button, EmptyState, Input, ListRow, SearchField, Skeleton } from "../components/ui";
+import { Button, EmptyState, Input, ListRow, Page, SearchField, Skeleton } from "../components/ui";
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) return error.message;
@@ -62,9 +62,9 @@ export function CustomersPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
+    <Page width="list" className="py-8 sm:py-10">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">Shared records</p><h1 className="mt-3 text-3xl font-semibold tracking-tight">Customers</h1><p className="mt-2 text-sm leading-6 text-muted">Search by name or phone. Families can share one phone number.</p></div>
+        <h1 className="font-display text-3xl font-bold tracking-tight">Customers</h1>
         <Button variant="primary" type="button" onClick={() => setAdding((current) => !current)}>{adding ? "Close" : "Add customer"}</Button>
       </div>
 
@@ -74,7 +74,7 @@ export function CustomersPage() {
       {error ? <div className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-5 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3 px-0 underline" size="inline" variant="link" type="button" onClick={() => setQuery((current) => current)}>Try again</Button></div> : null}
       {loading ? <div className="mt-6 space-y-1" aria-live="polite">{[1, 2, 3, 4].map((item) => <Skeleton className="h-16" key={item} />)}</div> : null}
       {!loading && !error && customers.length === 0 ? <div className="mt-6"><EmptyState title={query ? "No customers found" : "No customers yet"} description="Add a customer with only their name and phone." /></div> : null}
-      {!loading && !error && customers.length > 0 ? <div className="mt-6">{customers.map((customer) => <ListRow key={customer.id} href={`/customers/${customer.id}`} title={customer.name} subtitle={customer.phone} value="View history" />)}</div> : null}
-    </main>
+       {!loading && !error && customers.length > 0 ? <div className="mt-6">{customers.map((customer) => <ListRow key={customer.id} href={`/customers/${customer.id}`} title={customer.name} subtitle={customer.phone} />)}</div> : null}
+    </Page>
   );
 }

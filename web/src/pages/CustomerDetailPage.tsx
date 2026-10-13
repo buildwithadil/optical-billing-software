@@ -4,93 +4,28 @@ import { customerDetailSchema, customerSchema, type CustomerDetail } from "../..
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { formatAxis, formatRxValue, type PrescriptionInput } from "../../../shared/rx";
 import { RxForm, emptyPrescription } from "../components/RxForm";
-import { Badge, Button, EmptyState, Input, ListRow, MoneyText, Skeleton, Textarea } from "../components/ui";
+import { Badge, Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton, Textarea } from "../components/ui";
 
-function displayDate(value: string): string {
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(value));
-}
-
-function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const fields = error.fields ? Object.values(error.fields).join(" ") : "";
-    return fields ? `${error.message}: ${fields}` : error.message;
-  }
-  return "Unable to load this customer. Please try again.";
-}
+function displayDate(value: string): string { return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(value)); }
+function errorText(error: unknown): string { if (error instanceof ApiError) { const fields = error.fields ? Object.values(error.fields).join(" ") : ""; return fields ? `${error.message}: ${fields}` : error.message; } return "Unable to load this customer. Please try again."; }
 
 export function CustomerDetailPage() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const [detail, setDetail] = useState<CustomerDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [addingRx, setAddingRx] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
-
-  async function load() {
-    if (!id) return;
-    setLoading(true);
-    setError(null);
-    try {
-      setDetail(customerDetailSchema.parse(await apiRequest<unknown>(`/api/customers/${id}`)));
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setLoading(false);
-    }
-  }
-
+  const { id } = useParams(); const navigate = useNavigate(); const [detail, setDetail] = useState<CustomerDetail | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [editing, setEditing] = useState(false); const [addingRx, setAddingRx] = useState(false); const [saving, setSaving] = useState(false); const [serverError, setServerError] = useState<string | null>(null); const [tab, setTab] = useState<"sales" | "prescriptions" | "details">("sales");
+  async function load() { if (!id) return; setLoading(true); setError(null); try { setDetail(customerDetailSchema.parse(await apiRequest<unknown>(`/api/customers/${id}`))); } catch (caught) { setError(errorText(caught)); } finally { setLoading(false); } }
   useEffect(() => { void load(); }, [id]);
-
-  async function saveCustomer(next: Partial<CustomerDetail["customer"]>) {
-    if (!id || !detail) return;
-    setSaving(true); setServerError(null);
-    try {
-      const updated = customerSchema.parse(await jsonRequest<unknown>(`/api/customers/${id}`, "PATCH", next));
-      setDetail({ ...detail, customer: updated });
-      setEditing(false);
-    } catch (caught) { setServerError(errorText(caught)); } finally { setSaving(false); }
-  }
-
-  async function savePrescription(value: PrescriptionInput) {
-    if (!id || !detail) return;
-    setSaving(true); setServerError(null);
-    try {
-      await jsonRequest(`/api/customers/${id}/prescriptions`, "POST", value);
-      setAddingRx(false);
-      await load();
-    } catch (caught) { setServerError(errorText(caught)); } finally { setSaving(false); }
-  }
-
-  if (loading) return <main className="mx-auto max-w-[960px] px-5 py-10 sm:px-8"><Skeleton className="h-8 w-48" /><Skeleton className="mt-4 h-32" /></main>;
-  if (error || !detail) return <main className="mx-auto max-w-5xl px-5 py-10 sm:px-8"><section className="rounded-token border border-danger/30 bg-danger/10 p-5"><p className="text-sm text-danger">{error ?? "Customer not found"}</p><Button className="mt-4 px-0 underline" variant="ghost" type="button" onClick={() => navigate("/customers")}>Back to customers</Button></section></main>;
-
+  async function saveCustomer(next: Partial<CustomerDetail["customer"]>) { if (!id || !detail) return; setSaving(true); setServerError(null); try { const updated = customerSchema.parse(await jsonRequest<unknown>(`/api/customers/${id}`, "PATCH", next)); setDetail({ ...detail, customer: updated }); setEditing(false); } catch (caught) { setServerError(errorText(caught)); } finally { setSaving(false); } }
+  async function savePrescription(value: PrescriptionInput) { if (!id) return; setSaving(true); setServerError(null); try { await jsonRequest(`/api/customers/${id}/prescriptions`, "POST", value); setAddingRx(false); await load(); } catch (caught) { setServerError(errorText(caught)); } finally { setSaving(false); } }
+  if (loading) return <Page width="list" className="py-10"><Skeleton className="h-8 w-48" /><Skeleton className="mt-4 h-32" /></Page>;
+  if (error || !detail) return <Page width="form" className="py-10"><section className="border border-danger/30 bg-danger/10 p-5"><p className="text-sm text-danger">{error ?? "Customer not found"}</p><Button className="mt-4" variant="ghost" type="button" onClick={() => navigate("/customers")}>Back to customers</Button></section></Page>;
   const { customer, sales, prescriptions, dues_paise } = detail;
-  return (
-    <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
-       <Link className="text-sm text-muted underline" to="/customers">Back to customers</Link>
-       <div className="mt-6 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted">Customer profile</p><h1 className="mt-2 font-display text-3xl font-bold tracking-tight">{customer.name}</h1><p className="mt-2 text-sm text-muted">{customer.phone}</p></div>{dues_paise > 0 ? <Badge variant="due"><MoneyText paise={dues_paise} /> due</Badge> : <Badge variant="paid">No dues</Badge>}</div>
-
-       <section className="mt-8 rounded-token border border-border bg-surface p-6"><div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">Contact details</h2><Button variant="secondary" type="button" onClick={() => setEditing((current) => !current)}>{editing ? "Cancel" : "Edit"}</Button></div>{editing ? <EditCustomerForm customer={customer} busy={saving} error={serverError} onSave={(next) => void saveCustomer(next)} /> : <dl className="mt-5 grid gap-5 sm:grid-cols-2"><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">Phone</dt><dd className="mt-1 text-sm">{customer.phone}</dd></div><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">Alternate phone</dt><dd className="mt-1 text-sm">{customer.alt_phone ?? "—"}</dd></div><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">Email</dt><dd className="mt-1 text-sm">{customer.email ?? "—"}</dd></div><div><dt className="text-xs uppercase tracking-[0.14em] text-muted">State code</dt><dd className="mt-1 text-sm">{customer.state_code ?? "—"}</dd></div><div className="sm:col-span-2"><dt className="text-xs uppercase tracking-[0.14em] text-muted">Address</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{customer.address ?? "—"}</dd></div>{customer.notes ? <div className="sm:col-span-2"><dt className="text-xs uppercase tracking-[0.14em] text-muted">Notes</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{customer.notes}</dd></div> : null}</dl>}</section>
-
-       <section className="mt-6 rounded-token border border-border bg-surface p-6"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-semibold">Prescription history</h2><p className="mt-1 text-sm text-muted">Saved prescriptions are immutable. Add a new version to supersede one.</p></div><Button variant="primary" type="button" onClick={() => { setAddingRx((current) => !current); setServerError(null); }}>{addingRx ? "Close" : "Add prescription"}</Button></div>{addingRx ? <div className="mt-6 border-t border-border pt-6"><RxForm initialValue={emptyPrescription()} busy={saving} serverError={serverError} onSubmit={savePrescription} /></div> : null}<div className="mt-6 space-y-3">{prescriptions.length === 0 ? <p className="rounded-token border border-dashed border-border p-5 text-sm text-muted">No prescriptions saved yet.</p> : prescriptions.map((rx) => <PrescriptionCard key={rx.id} prescription={rx} />)}</div></section>
-
-       <section className="mt-6 rounded-token border border-rule bg-surface p-6"><div className="flex items-center justify-between"><div><h2 className="font-display text-xl font-bold">Sales history</h2><p className="mt-1 text-sm text-muted">History across the shared platform, grouped by shop.</p></div><span className="text-sm text-muted">{sales.length} shown</span></div>{sales.length === 0 ? <EmptyState title="No sales yet" description="Saved sales for this customer will appear here." /> : <div className="mt-4">{sales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.invoice_no} subtitle={`${sale.shop_name} · ${displayDate(sale.created_at)}`} value={<><MoneyText paise={sale.total_paise} />{sale.payment_status === "Paid" ? <Badge variant="paid">Paid</Badge> : sale.payment_status === "Due" ? <Badge variant="due">Due</Badge> : <Badge variant="cancelled">Cancelled</Badge>}</>} />)}</div>}</section>
-    </main>
-  );
+  return <Page width="list" className="py-8 sm:py-10"><Link className="text-sm text-muted underline" to="/customers">Back to customers</Link><header className="mt-6 flex flex-wrap items-start justify-between gap-5"><div><h1 className="font-display text-3xl font-bold tracking-tight">{customer.name}</h1><p className="mt-2 text-sm text-muted">{customer.phone}</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant={dues_paise > 0 ? "due" : "paid"}>{dues_paise > 0 ? `${formatINR(dues_paise)} due` : "No dues"}</Badge><Button variant="secondary" type="button" onClick={() => { setAddingRx(true); setTab("prescriptions"); }}>Add prescription</Button><Link className="inline-flex min-h-12 items-center justify-center border border-accent bg-accent px-4 text-base font-semibold text-accent-contrast" to="/sale/new">New sale</Link></div></header><div className="mt-8 grid grid-cols-3 border-y border-rule" role="tablist"><button className={`min-h-12 border-b-2 text-sm font-medium ${tab === "sales" ? "border-fg text-fg" : "border-transparent text-muted"}`} type="button" onClick={() => setTab("sales")}>Sales</button><button className={`min-h-12 border-b-2 text-sm font-medium ${tab === "prescriptions" ? "border-fg text-fg" : "border-transparent text-muted"}`} type="button" onClick={() => setTab("prescriptions")}>Prescriptions</button><button className={`min-h-12 border-b-2 text-sm font-medium ${tab === "details" ? "border-fg text-fg" : "border-transparent text-muted"}`} type="button" onClick={() => setTab("details")}>Details</button></div>{tab === "sales" ? <section className="mt-6">{sales.length === 0 ? <EmptyState title="No sales yet" description="Saved sales for this customer will appear here." /> : sales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.invoice_no} subtitle={`${sale.shop_name} · ${displayDate(sale.created_at)}`} value={<><MoneyText paise={sale.total_paise} />{sale.payment_status === "Paid" ? <Badge variant="paid">Paid</Badge> : sale.payment_status === "Due" ? <Badge variant="due">Due</Badge> : <Badge variant="cancelled">Cancelled</Badge>}</>} />)}</section> : null}{tab === "prescriptions" ? <section className="mt-6">{addingRx ? <div className="border-b border-rule pb-6"><RxForm initialValue={emptyPrescription()} busy={saving} serverError={serverError} onSubmit={savePrescription} /></div> : null}{prescriptions.length === 0 ? <EmptyState title="No prescriptions" description="Add a prescription version for this customer." /> : <div className="divide-y divide-rule">{prescriptions.map((rx) => <PrescriptionCard key={rx.id} prescription={rx} />)}</div>}</section> : null}{tab === "details" ? <section className="mt-6 max-w-[560px]">{editing ? <EditCustomerForm customer={customer} busy={saving} error={serverError} onSave={(next) => void saveCustomer(next)} /> : <><dl className="grid gap-5 border-y border-rule py-5 sm:grid-cols-2"><div><dt className="text-sm text-muted">Phone</dt><dd className="mt-1">{customer.phone}</dd></div><div><dt className="text-sm text-muted">Alternate phone</dt><dd className="mt-1">{customer.alt_phone ?? "—"}</dd></div><div><dt className="text-sm text-muted">Email</dt><dd className="mt-1">{customer.email ?? "—"}</dd></div><div><dt className="text-sm text-muted">State code</dt><dd className="mt-1">{customer.state_code ?? "—"}</dd></div><div className="sm:col-span-2"><dt className="text-sm text-muted">Address</dt><dd className="mt-1 whitespace-pre-wrap">{customer.address ?? "—"}</dd></div><div className="sm:col-span-2"><dt className="text-sm text-muted">Notes</dt><dd className="mt-1 whitespace-pre-wrap">{customer.notes ?? "—"}</dd></div></dl><Button className="mt-5" variant="secondary" type="button" onClick={() => setEditing(true)}>Edit details</Button></>}</section> : null}</Page>;
 }
 
 function EditCustomerForm({ customer, busy, error, onSave }: { customer: CustomerDetail["customer"]; busy: boolean; error: string | null; onSave: (value: Partial<CustomerDetail["customer"]>) => void }) {
-  const [name, setName] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone);
-  const [email, setEmail] = useState(customer.email ?? "");
-  const [address, setAddress] = useState(customer.address ?? "");
-  const [notes, setNotes] = useState(customer.notes ?? "");
-  return <form className="mt-5 grid gap-4 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); onSave({ name, phone, email: email || null, address: address || null, notes: notes || null }); }}><Input label="Name" required value={name} onChange={(event) => setName(event.target.value)} /><Input label="Phone" required value={phone} onChange={(event) => setPhone(event.target.value)} /><Input label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /><Textarea label="Address" value={address} onChange={(event) => setAddress(event.target.value)} /><Textarea className="sm:col-span-2" label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} />{error ? <p className="text-sm text-danger sm:col-span-2" role="alert">{error}</p> : null}<Button className="sm:col-span-2" variant="primary" type="submit" disabled={busy} loading={busy}>{busy ? "Saving…" : "Save details"}</Button></form>;
+  const [name, setName] = useState(customer.name); const [phone, setPhone] = useState(customer.phone); const [email, setEmail] = useState(customer.email ?? ""); const [address, setAddress] = useState(customer.address ?? ""); const [notes, setNotes] = useState(customer.notes ?? "");
+  return <form className="max-w-[560px] space-y-4" onSubmit={(event) => { event.preventDefault(); onSave({ name, phone, email: email || null, address: address || null, notes: notes || null }); }}><Input label="Name" required value={name} onChange={(event) => setName(event.target.value)} /><Input label="Phone" required value={phone} onChange={(event) => setPhone(event.target.value)} /><Input label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /><Textarea label="Address" value={address} onChange={(event) => setAddress(event.target.value)} /><Textarea label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} />{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<Button variant="primary" type="submit" disabled={busy} loading={busy}>Save details</Button></form>;
 }
 
 function PrescriptionCard({ prescription }: { prescription: CustomerDetail["prescriptions"][number] }) {
-  return <article className="rounded-token border border-border bg-bg/40 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{displayDate(prescription.rx_date)}</p><p className="mt-1 text-sm text-muted">R {formatRxValue(prescription.r_sph)} / {formatRxValue(prescription.r_cyl)} × {formatAxis(prescription.r_axis)} · L {formatRxValue(prescription.l_sph)} / {formatRxValue(prescription.l_cyl)} × {formatAxis(prescription.l_axis)}</p></div><span className="text-xs text-muted">Immutable record</span></div><div className="mt-3 grid gap-2 text-sm text-muted sm:grid-cols-3"><span>ADD: R {formatRxValue(prescription.r_add)} / L {formatRxValue(prescription.l_add)}</span><span>PD: {prescription.pd_total ?? prescription.r_pd ?? prescription.l_pd ?? "—"}</span><span>{prescription.purpose ?? "Purpose not recorded"}</span></div>{prescription.notes ? <p className="mt-3 whitespace-pre-wrap text-sm text-muted">{prescription.notes}</p> : null}</article>;
+  return <article className="py-5"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{displayDate(prescription.rx_date)}</p><p className="mt-1 text-sm text-muted">R {formatRxValue(prescription.r_sph)} / {formatRxValue(prescription.r_cyl)} × {formatAxis(prescription.r_axis)} · L {formatRxValue(prescription.l_sph)} / {formatRxValue(prescription.l_cyl)} × {formatAxis(prescription.l_axis)}</p></div><span className="text-xs text-muted">Immutable record</span></div><p className="mt-3 text-sm text-muted">ADD: R {formatRxValue(prescription.r_add)} / L {formatRxValue(prescription.l_add)} · PD {prescription.pd_total ?? prescription.r_pd ?? prescription.l_pd ?? "—"}</p>{prescription.notes ? <p className="mt-3 whitespace-pre-wrap text-sm text-muted">{prescription.notes}</p> : null}</article>;
 }
