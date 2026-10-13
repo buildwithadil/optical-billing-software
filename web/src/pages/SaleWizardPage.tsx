@@ -10,9 +10,9 @@ import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { cacheSale, type SaleResponse } from "../lib/sales";
 import type { PrescriptionInput } from "../../../shared/rx";
-import { BottomBar, BottomSheet, Button, EmptyState, Input, SegmentedControl, Textarea } from "../components/ui";
+import { BottomBar, BottomSheet, Button, EmptyState, Input, Page, SegmentedControl, Textarea } from "../components/ui";
 
-type WizardStep = "customer" | "items" | "prescription" | "review" | "payment";
+type WizardStep = "customer" | "items" | "prescription" | "payment";
 
 interface SaleItemDraft {
   id: string;
@@ -59,8 +59,7 @@ const stepLabels: Array<{ id: WizardStep; label: string }> = [
   { id: "customer", label: "Customer" },
   { id: "items", label: "Items" },
   { id: "prescription", label: "Prescription" },
-  { id: "review", label: "Review" },
-  { id: "payment", label: "Save" }
+  { id: "payment", label: "Payment" }
 ];
 
 function newDraft(shopId: string): SaleDraft {
@@ -125,7 +124,7 @@ function readDraft(shops: PublicShop[], activeShopId: string): RestoredDraft | n
       : { draft: parsed, step: "customer" as WizardStep };
     const restored = restoreSaleDraft(stored.draft);
     if (!restored || restored.shop_id !== activeShopId || !shops.some((shop) => shop.id === restored.shop_id)) return null;
-    const validSteps: WizardStep[] = ["customer", "items", "prescription", "review", "payment"];
+    const validSteps: WizardStep[] = ["customer", "items", "prescription", "payment"];
     return { draft: restored, step: validSteps.includes(stored.step ?? "customer") ? stored.step ?? "customer" : "customer" };
   } catch {
     return null;
@@ -142,10 +141,6 @@ function errorText(error: unknown): string {
 
 function isNetworkError(error: unknown): boolean {
   return !(error instanceof ApiError);
-}
-
-function hasLocalValue(key: string): boolean {
-  try { return Boolean(window.localStorage.getItem(key)); } catch { return false; }
 }
 
 function percentToBasisPoints(value: string, maxPercent = 100): number | null {
@@ -214,7 +209,6 @@ export function SaleWizardPage() {
   }, []);
 
   const selectedShop = shops.find((shop) => shop.id === activeShopId) ?? null;
-  const paymentPending = Boolean(draft && hasLocalValue(`optical-pos-sale-payment:${draft.id}`));
   const requiresPrescription = Boolean(draft?.items.some((item) => item.category_name.toLowerCase().includes("lens") || Boolean(item.lens_name.trim())));
 
   const totals = useMemo(() => {
@@ -260,7 +254,7 @@ export function SaleWizardPage() {
       const latest = response.prescriptions[0];
       if (!latest) { setError("This customer has no saved prescription yet."); return; }
       updateDraft((current) => ({ ...current, prescription: latest, prescription_id: latest.id }));
-      setStep("review");
+      setStep("payment");
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -275,7 +269,7 @@ export function SaleWizardPage() {
     try {
       const savedPrescription = await jsonRequest<PrescriptionInput & { id: string }>(`/api/customers/${draft.customer.id}/prescriptions`, "POST", value);
       updateDraft((current) => ({ ...current, prescription: value, prescription_id: savedPrescription.id }));
-      setStep("review");
+      setStep("payment");
     } catch (caught) {
       setError(errorText(caught));
     } finally {
@@ -327,33 +321,32 @@ export function SaleWizardPage() {
   }
   const visibleIndex = stepLabels.findIndex((item) => item.id === step);
   const readyDraft = draft;
+  const continueReason = step === "customer" && !readyDraft.customer ? "Choose a customer to continue" : step === "items" && readyDraft.items.length === 0 ? "Add an item to continue" : null;
 
   function next() {
     if (step === "customer" && !readyDraft.customer) { setError("Choose a customer to continue."); return; }
     if (step === "items" && readyDraft.items.length === 0) { setError("Add at least one item to continue."); return; }
     if (step === "prescription" && requiresPrescription && !readyDraft.prescription_id) { setError("Add a prescription or use the customer's last prescription to continue."); return; }
-    if (step === "review" && !totals) { setError("Add a valid item before continuing."); return; }
+    if (step === "payment" && !totals) { setError("Add a valid item before saving."); return; }
     setError(null);
     if (step === "customer") setStep("items");
-    else if (step === "items") setStep(requiresPrescription ? "prescription" : "review");
-    else if (step === "prescription") setStep("review");
-    else if (step === "review") setStep("payment");
+    else if (step === "items") setStep(requiresPrescription ? "prescription" : "payment");
+    else if (step === "prescription") setStep("payment");
   }
 
   return (
-    <main className="min-h-screen bg-bg pb-28 text-fg">
-      <header className="sticky top-0 z-20 border-b border-rule bg-bg"><div className="mx-auto flex min-h-16 max-w-4xl items-center justify-between gap-4 px-5 sm:px-8"><div><p className="text-sm text-muted">New sale</p><p className="font-display font-bold">{selectedShop.name}</p><p className={`mt-1 text-xs ${online ? "text-muted" : "text-danger"}`} aria-live="polite">{online ? "Online" : "No connection. The draft is saved on this device."}</p></div><Button variant="secondary" type="button" onClick={() => navigate("/")}>Exit</Button></div></header>
+    <Page width="list" noBottomPadding className="min-h-screen bg-bg pb-28 text-fg">
+      <header className="sticky top-0 z-20 border-b border-rule bg-bg"><div className="mx-auto flex min-h-16 max-w-4xl items-center justify-between gap-4 px-5 sm:px-8"><div><p className="font-display font-bold">New sale</p><p className="text-sm text-muted">{selectedShop.name}</p>{!online ? <p className="offline-status mt-1" aria-live="polite">Offline</p> : null}</div><Button variant="secondary" type="button" onClick={() => navigate("/")}>Exit</Button></div></header>
       <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
-        <SegmentedControl variant="steps" value={step} options={stepLabels.map((item, index) => ({ value: item.id, label: `${index + 1}. ${item.label}`, selected: index <= visibleIndex }))} onChange={(value) => { if (stepLabels.findIndex((item) => item.id === value) <= visibleIndex) setStep(value); }} />
-        {step === "customer" ? <section className="mt-8 rounded-token border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 5</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><p className="mt-2 text-sm text-muted">Search an existing customer or add one with two fields.</p><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
+         <div className="mt-2" aria-label={`Step ${visibleIndex + 1} of 4`}><div className="flex items-center justify-between text-sm text-muted"><span>Step {visibleIndex + 1} of 4</span><span>{stepLabels[visibleIndex]?.label}</span></div><div className="mt-3 h-px bg-rule"><div className="h-px bg-fg transition-[width]" style={{ width: `${((visibleIndex + 1) / 4) * 100}%` }} /></div></div>
+         {step === "customer" ? <section className="mt-8 border border-rule bg-surface p-6"><h1 className="font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
         {step === "items" ? <ItemsStep categories={categories} shop={selectedShop} items={draft.items} onAdd={(item) => updateDraft((current) => ({ ...current, items: [...current.items, item] }))} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => { setError(null); setStep("prescription"); }} /> : null}
-        {step === "prescription" ? <section className="mt-8 rounded-token border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-sm text-muted">Step {visibleIndex + 1} of 5</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Prescription</h1><p className="mt-2 text-sm text-muted">{requiresPrescription ? "A selected lens item needs this prescription." : "Optional for this sale. Existing records stay immutable."}</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button>{!requiresPrescription ? <Button variant="ghost" type="button" onClick={() => setStep("review")}>Skip</Button> : null}</div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
-        {step === "review" ? <ReviewStep draft={draft} shop={selectedShop} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /> : null}
-        {step === "payment" && totals ? <section className="mt-8 rounded-token border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 5</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><p className="mt-2 text-sm leading-6 text-muted">Confirm cash or UPI only after the payment is received. You can also save this sale unpaid.</p><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={`optical-pos-sale-payment:${draft.id}`} isAdmin={user?.role === "admin"} busy={saving} error={error} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} confirmLabel="Payment received" /></section> : null}
+         {step === "prescription" ? <section className="mt-8 border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="font-display text-2xl font-bold tracking-tight">Prescription</h1></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button>{!requiresPrescription ? <Button variant="ghost" type="button" onClick={() => setStep("payment")}>Skip</Button> : null}</div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
+         {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} shop={selectedShop} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={`optical-pos-sale-payment:${draft.id}`} isAdmin={user?.role === "admin"} busy={saving} error={error} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}
       </div>
       {error && step !== "prescription" ? <div className="fixed bottom-24 left-1/2 z-30 flex w-[calc(100%-2.5rem)] max-w-4xl -translate-x-1/2 items-center justify-between gap-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert"><span>{error}</span>{error === "No connection — your sale is safe on this device" && step !== "payment" ? <Button className="shrink-0" variant="danger" type="button" disabled={saving} onClick={() => void saveSale(lastPayment)}>Retry</Button> : null}</div> : null}
-      <BottomBar label={totals ? `${totals.lines.length} item${totals.lines.length === 1 ? "" : "s"}` : "Sale total"} value={totals ? formatINR(totals.total_paise) : "—"} action={<div className="flex gap-2"><Button variant="secondary" type="button" disabled={visibleIndex === 0 || saving} onClick={() => setStep(stepLabels[Math.max(0, visibleIndex - 1)].id)}>Back</Button>{step === "payment" ? <Button variant="primary" type="button" disabled={saving || !totals || paymentPending} onClick={() => void saveSale()} loading={saving}>{paymentPending ? "Retry payment above" : "Save as unpaid"}</Button> : <Button variant="primary" type="button" disabled={saving || (step === "review" && !totals)} onClick={next} loading={saving}>Continue</Button>}</div>} />
-    </main>
+       {step !== "payment" ? <BottomBar label="Total" value={totals ? formatINR(totals.total_paise) : "—"} action={<div className="flex flex-col items-end gap-1">{continueReason ? <span className="text-right text-[11px] text-muted">{continueReason}</span> : null}<div className="flex gap-2"><Button variant="secondary" type="button" disabled={visibleIndex === 0 || saving} onClick={() => setStep(stepLabels[Math.max(0, visibleIndex - 1)].id)}>Back</Button><Button variant="primary" type="button" disabled={saving || Boolean(continueReason)} onClick={next} loading={saving}>Continue</Button></div></div>} /> : null}
+    </Page>
   );
 }
 
@@ -396,6 +389,15 @@ function ItemsStep({ categories, shop, items, onAdd, onUpdate, onRemove, onOpenP
   }
 
   return <section className="mt-8 rounded-token border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-4"><div><h1 className="text-2xl font-semibold tracking-tight">Add items</h1><p className="mt-2 text-sm text-muted">Use a free-text item name and enter the price for this sale.</p></div><Button variant="primary" type="button" onClick={() => openEditor()}>Add item</Button></div><div className="mt-6 flex flex-wrap gap-2" aria-label="Categories">{categories.map((category) => <Button key={category.id} size="sm" variant={editor.categoryId === category.id && editorOpen ? "primary" : "secondary"} type="button" onClick={() => { setEditor((current) => ({ ...current, categoryId: category.id })); setEditorOpen(true); }}>{category.name}</Button>)}</div><div className="mt-6 space-y-4">{items.length === 0 ? <EmptyState title="No items yet" description="Add an item to build this sale." /> : items.map((item) => <article className="rounded-token border border-border bg-bg/40 p-4" key={item.id}><div className="flex flex-wrap items-start justify-between gap-4"><div><p className="font-medium">{item.name}</p><p className="mt-1 text-sm text-muted">{item.category_name}{item.lens_name ? ` · ${item.lens_name}` : ""} · {formatINR(item.unit_price_paise)} each</p></div><div className="flex gap-3"><Button className="px-0 text-sm" variant="ghost" type="button" onClick={() => openEditor(item)}>Edit</Button><Button className="px-0 text-sm" variant="ghost" type="button" onClick={() => onRemove(item.id)}>Remove</Button></div></div><div className="mt-4 flex items-center justify-between gap-3 text-sm"><span>Qty {item.qty}</span><span className="font-semibold">{formatINR(item.unit_price_paise * item.qty)}</span></div></article>)}</div><Button className="mt-6" variant="ghost" type="button" onClick={onOpenPrescription}>Add prescription anyway</Button><BottomSheet open={editorOpen} title={editingId ? "Edit item" : "Add item"} sideOnDesktop onClose={() => setEditorOpen(false)}><div className="space-y-4"><div className="flex flex-wrap gap-2">{categories.map((category) => <Button key={category.id} size="sm" variant={editor.categoryId === category.id ? "primary" : "secondary"} type="button" onClick={() => setEditor((current) => ({ ...current, categoryId: category.id }))}>{category.name}</Button>)}</div><Input label="Item name*" autoFocus required value={editor.name} onChange={(event) => setEditor((current) => ({ ...current, name: event.target.value }))} /><Input label="Lens name (optional)" value={editor.lensName} onChange={(event) => setEditor((current) => ({ ...current, lensName: event.target.value }))} /><div className="grid gap-4 sm:grid-cols-2"><Input label="Price*" inputMode="decimal" type="text" required prefix="₹" value={editor.priceText} onChange={(event) => setEditor((current) => ({ ...current, priceText: event.target.value }))} /><Input label="Qty" inputMode="numeric" type="number" min="1" max="10000" value={editor.qtyText} onChange={(event) => setEditor((current) => ({ ...current, qtyText: event.target.value }))} /></div>{shop.gst_applied ? <Input label="GST %" inputMode="decimal" type="text" value={editor.gstText} onChange={(event) => setEditor((current) => ({ ...current, gstText: event.target.value }))} /> : null}<Button className="w-full justify-start" variant="ghost" type="button" onClick={() => setEditor((current) => ({ ...current, moreOpen: !current.moreOpen }))}>{editor.moreOpen ? "Hide more" : "More"}</Button>{editor.moreOpen ? <Input label="HSN (optional)" value={editor.hsn} onChange={(event) => setEditor((current) => ({ ...current, hsn: event.target.value }))} /> : null}{editorError ? <p className="text-sm text-danger" role="alert">{editorError}</p> : null}<Button className="w-full" variant="primary" type="button" onClick={saveEditor}>{editingId ? "Save item" : "Add item"}</Button></div></BottomSheet></section>;
+}
+
+function PaymentStepSummary({ draft, shop, totals, setDiscount, setNotes }: { draft: SaleDraft; shop: PublicShop; totals: ReturnType<typeof calculateSaleTotals>; setDiscount: (discount: SaleDiscount) => void; setNotes: (notes: string) => void }) {
+  const [discountText, setDiscountText] = useState(draft.discount.type === "amount" ? paiseToRupees(draft.discount.amount_paise) : String(draft.discount.percent_bp / 100));
+  const [noteOpen, setNoteOpen] = useState(Boolean(draft.notes));
+  useEffect(() => { setDiscountText(draft.discount.type === "amount" ? paiseToRupees(draft.discount.amount_paise) : String(draft.discount.percent_bp / 100)); }, [draft.discount]);
+  function updateDiscountType(type: SaleDiscount["type"]) { setDiscountText("0"); setDiscount(type === "amount" ? { type: "amount", amount_paise: 0 } : { type: "percent", percent_bp: 0 }); }
+  function updateDiscountValue(value: string) { setDiscountText(value); if (draft.discount.type === "amount") { try { setDiscount({ type: "amount", amount_paise: rupeesToPaise(value) }); } catch { /* Keep the input editable. */ } } else { const percent = percentToBasisPoints(value); if (percent !== null) setDiscount({ type: "percent", percent_bp: percent }); } }
+  return <div className="mt-6 space-y-5"><div className="divide-y divide-rule border-y border-rule">{totals.lines.map((line) => <div className="flex justify-between gap-4 py-3 text-sm" key={`${line.id ?? "item"}-${line.name}`}><span>{line.name} × {line.qty}</span><span className="font-medium">{formatINR(line.line_total_paise)}</span></div>)}</div><div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-medium text-fg"><span className="text-[13px] font-medium text-muted">Discount type</span><select className="mt-2 h-11 w-full rounded-none border border-rule bg-surface px-3 text-sm text-fg" value={draft.discount.type} onChange={(event) => updateDiscountType(event.target.value as SaleDiscount["type"])}><option value="amount">Amount</option><option value="percent">Percent</option></select></label><Input label={`Discount ${draft.discount.type === "amount" ? "(₹)" : "(%)"}`} controlSize="sm" type="text" inputMode="decimal" min="0" value={discountText} onChange={(event) => updateDiscountValue(event.target.value)} /></div><div className="border-y border-rule"><Button className="w-full justify-between px-0" variant="ghost" type="button" onClick={() => setNoteOpen((value) => !value)}>Add note <span aria-hidden="true">{noteOpen ? "−" : "+"}</span></Button>{noteOpen ? <Textarea wrapperClassName="pb-4" label="Note" controlSize="sm" maxLength={2000} value={draft.notes} onChange={(event) => setNotes(event.target.value)} /> : null}</div><div className="flex justify-between gap-4 text-sm"><span className="text-muted">Total</span><span className="font-semibold">{formatINR(totals.total_paise)}</span></div></div>;
 }
 
 function ReviewStep({ draft, shop, totals, setDiscount, setNotes }: { draft: SaleDraft; shop: PublicShop; totals: ReturnType<typeof calculateSaleTotals> | null; setDiscount: (discount: SaleDiscount) => void; setNotes: (notes: string) => void }) {
