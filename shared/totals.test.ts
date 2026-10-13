@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { MAX_LINE_PAISE, MAX_SALE_ITEMS } from "./money";
 import { calculateSaleTotals } from "./totals";
 
 const line = (name: string, price: number, rate: number, qty = 1) => ({
@@ -53,6 +54,19 @@ describe("sale totals", () => {
     expect(result.cgst_paise + result.sgst_paise).toBe(result.lines.reduce((sum, item) => sum + item.tax_paise, 0));
   });
 
+  test("uses the GST rate typed on each item", () => {
+    const result = calculateSaleTotals({
+      lines: [line("Typed 12", 11200, 1200), line("Typed 18", 11800, 1800)],
+      discount: { type: "amount", amount_paise: 0 },
+      gst_applied: true,
+      tax_inclusive: true,
+      tax_split: "cgst_sgst"
+    });
+    expect(result.lines.map((item) => item.gst_rate_bp)).toEqual([1200, 1800]);
+    expect(result.lines.map((item) => item.tax_paise)).toEqual([1200, 1800]);
+    expect(result.total_paise).toBe(23000);
+  });
+
   test("rounds each line tax and the sale total", () => {
     const result = calculateSaleTotals({
       lines: [line("Odd", 101, 1200, 3)],
@@ -101,5 +115,27 @@ describe("sale totals", () => {
     expect(result.cgst_paise).toBe(0);
     expect(result.sgst_paise).toBe(0);
     expect(result.igst_paise).toBe(result.lines.reduce((sum, item) => sum + item.tax_paise, 0));
+  });
+
+  test("supports the bounded maximum line and sale without unsafe money arithmetic", () => {
+    const result = calculateSaleTotals({
+      lines: Array.from({ length: MAX_SALE_ITEMS }, (_, index) => line(`Max ${index}`, 10_000_000_000, 5000, 99)),
+      discount: { type: "amount", amount_paise: 0 },
+      gst_applied: true,
+      tax_inclusive: false,
+      tax_split: "igst"
+    });
+    expect(result.lines[0].line_total_paise).toBe(MAX_LINE_PAISE);
+    expect(result.total_paise).toBe(148_500_000_000_000);
+  });
+
+  test("rejects GST rates above the typed bound", () => {
+    expect(() => calculateSaleTotals({
+      lines: [line("Invalid", 10000, 5001)],
+      discount: { type: "amount", amount_paise: 0 },
+      gst_applied: true,
+      tax_inclusive: true,
+      tax_split: "cgst_sgst"
+    })).toThrow();
   });
 });

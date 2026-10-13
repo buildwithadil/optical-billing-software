@@ -95,8 +95,9 @@ const createUser: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const input = await parseJson(req, userCreateSchema);
-  requireShopkeeperAssignment(input.role, input.shop_ids);
-  await validateShopIds(req.env, input.shop_ids);
+  const shopIds = [...new Set(input.shop_ids)];
+  requireShopkeeperAssignment(input.role, shopIds);
+  await validateShopIds(req.env, shopIds);
 
   const existing = await req.env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(input.username).first<{ id: string }>();
   if (existing) throw new BlazeError(409, "Username is already in use", { code: "USERNAME_TAKEN" });
@@ -114,20 +115,20 @@ const createUser: Handler<Env> = async (req, res) => {
          VALUES (?, ?, ?, ?, ?, 1, ?)`
       )
       .bind(id, input.username, input.name, input.role, passwordHash, at),
-    ...input.shop_ids.map((shopId) => req.env.DB.prepare("INSERT INTO user_shops (user_id, shop_id) VALUES (?, ?)").bind(id, shopId)),
+     ...shopIds.map((shopId) => req.env.DB.prepare("INSERT OR IGNORE INTO user_shops (user_id, shop_id) VALUES (?, ?)").bind(id, shopId)),
     auditStatement(req.env, {
       userId: actor.id,
       action: "user.create",
       entity: "users",
       entityId: id,
-      metadata: { username: input.username, role: input.role, shopCount: input.shop_ids.length },
+       metadata: { username: input.username, role: input.role, shopCount: shopIds.length },
       at
     })
   ];
 
   await req.env.DB.batch(statements);
   const row = await loadUser(req.env, id);
-  res.status(201).json(row ? adminUser(row, new Map([[id, input.shop_ids]])) : { id });
+  res.status(201).json(row ? adminUser(row, new Map([[id, shopIds]])) : { id });
 };
 
 const patchUser: Handler<Env> = async (req, res) => {
@@ -196,24 +197,25 @@ const assignShops: Handler<Env> = async (req, res) => {
   const user = await loadUser(req.env, req.params.id);
   if (!user) throw new BlazeError(404, "User not found", { code: "USER_NOT_FOUND" });
   const input = await parseJson(req, userShopsSchema);
-  requireShopkeeperAssignment(user.role, input.shop_ids);
-  await validateShopIds(req.env, input.shop_ids);
+  const shopIds = [...new Set(input.shop_ids)];
+  requireShopkeeperAssignment(user.role, shopIds);
+  await validateShopIds(req.env, shopIds);
 
   const at = new Date().toISOString();
   const statements: D1PreparedStatement[] = [
     req.env.DB.prepare("DELETE FROM user_shops WHERE user_id = ?").bind(user.id),
-    ...input.shop_ids.map((shopId) => req.env.DB.prepare("INSERT INTO user_shops (user_id, shop_id) VALUES (?, ?)").bind(user.id, shopId)),
+     ...shopIds.map((shopId) => req.env.DB.prepare("INSERT OR IGNORE INTO user_shops (user_id, shop_id) VALUES (?, ?)").bind(user.id, shopId)),
     auditStatement(req.env, {
       userId: actor.id,
       action: "user.shops.update",
       entity: "user_shops",
       entityId: user.id,
-      metadata: { username: user.username, shopCount: input.shop_ids.length },
+       metadata: { username: user.username, shopCount: shopIds.length },
       at
     })
   ];
   await req.env.DB.batch(statements);
-  res.json({ ok: true, user_id: user.id, shop_ids: input.shop_ids });
+  res.json({ ok: true, user_id: user.id, shop_ids: shopIds });
 };
 
 const revokeSessions: Handler<Env> = async (req, res) => {

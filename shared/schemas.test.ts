@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { customerListQuerySchema, saleListQuerySchema, shopInputSchema } from "./schemas";
+import { categoryPatchSchema, customerListQuerySchema, saleCreateSchema, saleItemInputSchema, saleListQuerySchema, shopInputSchema, shopPatchSchema } from "./schemas";
+import { MAX_MONEY_PAISE } from "./money";
 
 describe("request query schemas", () => {
   test("bounds pagination and search input", () => {
@@ -13,5 +14,31 @@ describe("request query schemas", () => {
     const base = { name: "Main shop", invoice_prefix: "MAIN", invoice_format: "{PREFIX}/{SEQ4}" };
     expect(shopInputSchema.safeParse({ ...base, invoice_accent: "#2563eb" }).success).toBe(true);
     expect(shopInputSchema.safeParse({ ...base, invoice_accent: "#nothex" }).success).toBe(false);
+  });
+
+  test("keeps partial shop and category patches partial", () => {
+    expect(shopPatchSchema.parse({ id: "00000000-0000-4000-8000-000000000001", name: "Renamed" })).toEqual({ id: "00000000-0000-4000-8000-000000000001", name: "Renamed" });
+    expect(categoryPatchSchema.parse({ id: "00000000-0000-4000-8000-000000000002", name: "Lens" })).toEqual({ id: "00000000-0000-4000-8000-000000000002", name: "Lens" });
+  });
+
+  test("bounds item quantity and unit price", () => {
+    const base = { category_name: "Frame", name: "Frame", qty: 1, unit_price_paise: 0, gst_rate_bp: 0 };
+    expect(saleItemInputSchema.safeParse({ ...base, qty: 99 }).success).toBe(true);
+    expect(saleItemInputSchema.safeParse({ ...base, qty: 100 }).success).toBe(false);
+    expect(saleItemInputSchema.safeParse({ ...base, unit_price_paise: 100_000_000_001 }).success).toBe(false);
+  });
+
+  test("defaults typed GST to zero and permits the bounded maximum sale payment", () => {
+    const item = { category_name: "Frame", name: "Frame", qty: 99, unit_price_paise: 10_000_000_000 };
+    const sale = saleCreateSchema.safeParse({
+      id: "00000000-0000-4000-8000-000000000001",
+      shop_id: "00000000-0000-4000-8000-000000000002",
+      customer_id: "00000000-0000-4000-8000-000000000003",
+      items: Array.from({ length: 100 }, () => item),
+      discount: { type: "amount", amount_paise: MAX_MONEY_PAISE },
+      first_payment: { id: "00000000-0000-4000-8000-000000000004", method: "cash", amount_paise: MAX_MONEY_PAISE }
+    });
+    expect(sale.success).toBe(true);
+    if (sale.success) expect(sale.data.items[0].gst_rate_bp).toBe(0);
   });
 });

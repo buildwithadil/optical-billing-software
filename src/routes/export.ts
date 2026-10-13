@@ -7,7 +7,7 @@ type ExportEntity = "customers" | "sales" | "payments" | "prescriptions";
 type ExportRow = Record<string, unknown>;
 const PAGE_SIZE = 250;
 
-const definitions: Record<ExportEntity, { headers: string[]; firstQuery: string; nextQuery: string }> = {
+const definitions = {
   customers: {
     headers: ["id", "name", "phone", "alt_phone", "email", "address", "state_code", "dob", "notes", "created_at", "updated_at"],
     firstQuery: "SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes, created_at, updated_at FROM customers ORDER BY created_at, id LIMIT ?",
@@ -28,7 +28,7 @@ const definitions: Record<ExportEntity, { headers: string[]; firstQuery: string;
     firstQuery: "SELECT id, customer_id, rx_date, r_sph, r_cyl, r_axis, r_add, l_sph, l_cyl, l_axis, l_add, pd_total, r_pd, l_pd, r_prism, r_base, l_prism, l_base, r_va, l_va, purpose, doctor_name, notes, created_by, created_at FROM prescriptions ORDER BY created_at, id LIMIT ?",
     nextQuery: "SELECT id, customer_id, rx_date, r_sph, r_cyl, r_axis, r_add, l_sph, l_cyl, l_axis, l_add, pd_total, r_pd, l_pd, r_prism, r_base, l_prism, l_base, r_va, l_va, purpose, doctor_name, notes, created_by, created_at FROM prescriptions WHERE (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at, id LIMIT ?"
   }
-};
+} satisfies Record<ExportEntity, { headers: string[]; firstQuery: string; nextQuery: string }>;
 
 function csvCell(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -40,8 +40,8 @@ function csvCell(value: unknown): string {
 const exportCsv: Handler<Env> = async (req, res) => {
   const routeValue = req.params.entity ?? req.params["entity.csv"] ?? req.path.split("/").at(-1) ?? "";
   const entity = routeValue.replace(/\.csv$/u, "") as ExportEntity;
+  if (!Object.prototype.hasOwnProperty.call(definitions, entity)) throw new BlazeError(404, "Export not found", { code: "EXPORT_NOT_FOUND" });
   const definition = definitions[entity];
-  if (!definition) throw new BlazeError(404, "Export not found", { code: "EXPORT_NOT_FOUND" });
   res.header("Content-Type", "text/csv; charset=utf-8").header("Content-Disposition", `attachment; filename=optical-pos-${entity}.csv`).stream(async (writable) => {
     const writer = writable.getWriter();
     const encoder = new TextEncoder();

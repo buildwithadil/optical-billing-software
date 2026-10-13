@@ -86,7 +86,7 @@ function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
   ];
 }
 
-function rowToInput(row: ShopRow) {
+export function rowToInput(row: ShopRow) {
   return {
     name: row.name,
     legal_name: row.legal_name,
@@ -113,18 +113,33 @@ function rowToInput(row: ShopRow) {
   };
 }
 
-function updateStatement(env: Env, id: string, input: ReturnType<typeof shopInputSchema.parse>, updatedAt: string) {
-  return env.DB
-    .prepare(
-      `UPDATE shops SET
-        name = ?, legal_name = ?, address = ?, city = ?, state = ?, state_code = ?,
-        pincode = ?, phone = ?, email = ?, gstin = ?, tax_inclusive = ?, upi_vpa = ?,
-        upi_payee_name = ?, invoice_prefix = ?, invoice_format = ?, logo_data_url = ?,
-        invoice_accent = ?, invoice_header = ?, invoice_footer = ?, invoice_terms = ?,
-        paper_size = ?, active = ?, updated_at = ?
-       WHERE id = ?`
-    )
-    .bind(...shopValues(input), updatedAt, id);
+export function mergeShopPatch(row: ShopRow, patch: ReturnType<typeof shopPatchSchema.parse>) {
+  const { id: _id, ...fields } = patch;
+  return shopInputSchema.parse({ ...rowToInput(row), ...fields });
+}
+
+const shopPatchColumns = [
+  "name", "legal_name", "address", "city", "state", "state_code", "pincode", "phone", "email", "gstin",
+  "tax_inclusive", "upi_vpa", "upi_payee_name", "invoice_prefix", "invoice_format", "logo_data_url",
+  "invoice_accent", "invoice_header", "invoice_footer", "invoice_terms", "paper_size", "active"
+] as const;
+
+export function shopPatchUpdate(patch: ReturnType<typeof shopPatchSchema.parse>) {
+  const fields = shopPatchColumns.filter((column) => column in patch);
+  const values = fields.map((column) => {
+    const value = patch[column];
+    if (column === "tax_inclusive" || column === "active") return value ? 1 : 0;
+    if (column === "gstin") return value || null;
+    return value ?? null;
+  });
+  return { fields, values };
+}
+
+export function shopPatchStatement(env: Env, id: string, patch: ReturnType<typeof shopPatchSchema.parse>, updatedAt: string) {
+  const update = shopPatchUpdate(patch);
+  const assignments = update.fields.map((column) => `${column} = ?`);
+  assignments.push("updated_at = ?");
+  return env.DB.prepare(`UPDATE shops SET ${assignments.join(", ")} WHERE id = ?`).bind(...update.values, updatedAt, id);
 }
 
 const listShops: Handler<Env> = async (req, res) => {
@@ -209,10 +224,10 @@ const patchShop: Handler<Env> = async (req, res) => {
   ).bind(parsed.id).first<ShopRow>();
   if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
 
-  const input = shopInputSchema.parse({ ...rowToInput(existing), ...parsed });
+  const input = mergeShopPatch(existing, parsed);
   const at = new Date().toISOString();
   await req.env.DB.batch([
-    updateStatement(req.env, parsed.id, input, at),
+    shopPatchStatement(req.env, parsed.id, parsed, at),
     auditStatement(req.env, {
       userId: user.id,
       shopId: parsed.id,
