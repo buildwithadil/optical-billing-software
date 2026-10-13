@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prescriptionInputSchema } from "./rx";
 import { hasAccessibleAccent, hasThemeAccentContrast } from "./theme";
+import { MAX_GST_RATE_BP, MAX_MONEY_PAISE, MAX_QUANTITY, MAX_SALE_ITEMS, MAX_UNIT_PRICE_PAISE } from "./money";
 
 export { prescriptionInputSchema } from "./rx";
 
@@ -115,12 +116,6 @@ export const generalSettingsSchema = z.object({
   invoiceDefaultPaperSize: z.enum(["A4", "THERMAL80"])
 });
 
-export const catalogOptionsSchema = z.object({
-  lensTypes: z.array(z.string().trim().min(1).max(80)).max(100),
-  indexes: z.array(z.string().trim().min(1).max(40)).max(100),
-  coatings: z.array(z.string().trim().min(1).max(80)).max(100)
-});
-
 export const shopSchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
@@ -174,9 +169,19 @@ export const shopInputSchema = z.object({
   active: z.boolean().default(true)
 });
 
-export const shopPatchSchema = shopInputSchema.partial().extend({
-  id: z.string().uuid()
-});
+export const shopPatchSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(160).optional(),
+  legal_name: nullableText(160), address: nullableText(500), city: nullableText(100), state: nullableText(100),
+  state_code: nullableText(10), pincode: nullableText(20), phone: nullableText(40),
+  email: z.string().trim().email().max(160).nullable().optional(), gstin: nullableText(32),
+  tax_inclusive: z.boolean().optional(), upi_vpa: nullableText(160), upi_payee_name: nullableText(160),
+  invoice_prefix: z.string().trim().min(1).max(32).optional(),
+  invoice_format: z.string().trim().min(1).max(120).optional(),
+  logo_data_url: imageDataUrlSchema.nullable().optional(), invoice_accent: accessibleInvoiceAccentSchema.nullable().optional(),
+  invoice_header: nullableText(1000), invoice_footer: nullableText(1000), invoice_terms: nullableText(2000),
+  paper_size: z.enum(["A4", "THERMAL80"]).optional(), active: z.boolean().optional()
+}).strict();
 
 export const adminUserSchema = z.object({
   id: z.string().uuid(),
@@ -215,55 +220,26 @@ export const userShopsSchema = z.object({
 export const categorySchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
-  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]),
-  requires_rx: z.boolean(),
-  hsn: z.string().nullable(),
-  gst_rate_bp: z.number().int().min(0).max(10000),
   sort_order: z.number().int(),
   active: z.boolean()
 });
 
 export const categoryInputSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]).default("other"),
-  requires_rx: z.boolean().default(false),
-  hsn: nullableText(32),
-  gst_rate_bp: z.number().int().min(0).max(10000).default(0),
   sort_order: z.number().int().min(-100000).max(100000).default(0),
   active: z.boolean().default(true)
-});
+}).strict();
 
-export const categoryPatchSchema = categoryInputSchema.partial().extend({
-  id: z.string().uuid()
-});
-
-export const productSchema = z.object({
+export const categoryPatchSchema = z.object({
   id: z.string().uuid(),
-  category_id: z.string().uuid(),
-  name: z.string(),
-  brand: z.string().nullable(),
-  default_price_paise: z.number().int().min(0),
-  hsn: z.string().nullable(),
-  gst_rate_bp: z.number().int().min(0).max(10000).nullable(),
-  details_json: z.string().nullable(),
-  active: z.boolean(),
-  created_at: z.string()
-});
+  name: z.string().trim().min(1).max(120).optional(),
+  sort_order: z.number().int().min(-100000).max(100000).optional(),
+  active: z.boolean().optional()
+}).strict();
 
-export const productInputSchema = z.object({
-  category_id: z.string().uuid(),
-  name: z.string().trim().min(1).max(160),
-  brand: nullableText(120),
-  default_price_paise: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  hsn: nullableText(32),
-  gst_rate_bp: z.number().int().min(0).max(10000).nullable().optional(),
-  details_json: z.string().max(20000).nullable().optional(),
-  active: z.boolean().default(true)
-});
-
-export const productPatchSchema = productInputSchema.partial().extend({
-  id: z.string().uuid()
-});
+export const categoryListQuerySchema = z.object({
+  include_inactive: z.enum(["0", "1"]).optional()
+}).strict();
 
 export const customerSchema = z.object({
   id: z.string().uuid(),
@@ -323,27 +299,32 @@ export const customerDetailSchema = z.object({
 });
 
 export const saleDiscountSchema = z.union([
-  z.object({ type: z.literal("amount"), amount_paise: z.number().int().min(0) }),
+  z.object({ type: z.literal("amount"), amount_paise: z.number().int().min(0).max(MAX_MONEY_PAISE) }),
   z.object({ type: z.literal("percent"), percent_bp: z.number().int().min(0).max(10000) })
 ]);
 
 export const saleItemInputSchema = z.object({
-  product_id: z.string().uuid(),
-  qty: z.number().int().min(1).max(10000),
-  details: z.record(z.string(), z.string()).optional().default({})
-});
+  category_id: z.string().uuid().nullable().optional(),
+  category_name: z.string().trim().min(1).max(120),
+  name: z.string().trim().min(1).max(160),
+  lens_name: nullableText(160),
+  qty: z.number().int().min(1).max(MAX_QUANTITY),
+  unit_price_paise: z.number().int().min(0).max(MAX_UNIT_PRICE_PAISE),
+  gst_rate_bp: z.number().int().min(0).max(MAX_GST_RATE_BP).default(0),
+  hsn: nullableText(32)
+}).strict();
 
 export const saleCreateSchema = z.object({
   id: z.string().uuid(),
   shop_id: z.string().uuid(),
   customer_id: z.string().uuid(),
   prescription_id: z.string().uuid().nullable().optional(),
-  items: z.array(saleItemInputSchema).min(1).max(100),
+  items: z.array(saleItemInputSchema).min(1).max(MAX_SALE_ITEMS),
   discount: saleDiscountSchema,
   first_payment: z.object({
     id: z.string().uuid(),
     method: z.enum(["cash", "upi"]),
-    amount_paise: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    amount_paise: z.number().int().nonnegative().max(MAX_MONEY_PAISE),
     upi_ref: z.string().trim().max(80).nullable().optional()
   }).nullable().optional(),
   notes: z.string().trim().max(2000).nullable().optional()
@@ -352,7 +333,7 @@ export const saleCreateSchema = z.object({
 export const paymentCreateSchema = z.object({
   id: z.string().uuid(),
   method: z.enum(["cash", "upi"]),
-  amount_paise: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  amount_paise: z.number().int().positive().max(MAX_MONEY_PAISE),
   upi_ref: z.string().trim().max(80).nullable().optional(),
   note: z.string().trim().max(500).nullable().optional()
 });
@@ -366,10 +347,6 @@ const queryLimitSchema = z.preprocess(
 );
 
 const queryTextSchema = (max: number) => z.string().trim().max(max).optional();
-
-export const catalogQuerySchema = z.object({
-  include_inactive: z.enum(["0", "1"]).optional()
-}).strict();
 
 export const customerListQuerySchema = z.object({
   q: queryTextSchema(160),
@@ -429,11 +406,7 @@ export const saleSummarySchema = z.object({
   created_at: z.string()
 });
 
-export const catalogResponseSchema = z.object({
-  categories: z.array(categorySchema),
-  products: z.array(productSchema),
-  catalog_options: catalogOptionsSchema
-});
+export const categoryListResponseSchema = z.object({ categories: z.array(categorySchema) });
 
 export type AdminUser = z.infer<typeof adminUserSchema>;
 export const auditEntrySchema = z.object({
@@ -449,8 +422,6 @@ export const auditEntrySchema = z.object({
   at: z.string()
 });
 export const auditResponseSchema = z.object({ audit: z.array(auditEntrySchema) });
-export type CatalogOptions = z.infer<typeof catalogOptionsSchema>;
-export type CatalogResponse = z.infer<typeof catalogResponseSchema>;
 export type Category = z.infer<typeof categorySchema>;
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
 export type Customer = z.infer<typeof customerSchema>;
@@ -461,8 +432,6 @@ export type PrescriptionResponse = z.infer<typeof prescriptionResponseSchema>;
 export type SaleCreate = z.infer<typeof saleCreateSchema>;
 export type SaleDiscount = z.infer<typeof saleDiscountSchema>;
 export type SaleItemInput = z.infer<typeof saleItemInputSchema>;
-export type Product = z.infer<typeof productSchema>;
-export type ProductInput = z.infer<typeof productInputSchema>;
 export type Shop = z.infer<typeof shopSchema>;
 export type ShopInput = z.infer<typeof shopInputSchema>;
 export type ThemeUpdate = z.infer<typeof themeUpdateSchema>;

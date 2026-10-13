@@ -1,4 +1,4 @@
-import { roundHalfUpDivision, assertNonNegativePaise, type Paise } from "./money";
+import { addPaise, assertNonNegativePaise, MAX_GST_RATE_BP, roundHalfUpDivision, type Paise } from "./money";
 
 export type TaxSplit = "cgst_sgst" | "igst";
 
@@ -22,8 +22,8 @@ export function calculateGstLine(input: GstLineInput, taxInclusive: boolean, spl
   assertNonNegativePaise(input.discount_paise, "Line discount");
   if (input.discount_paise > input.gross_paise) throw new Error("Line discount cannot exceed the gross line amount");
   const grossAfterDiscount = assertNonNegativePaise(input.gross_paise - input.discount_paise, "Discounted line amount");
-  if (!Number.isSafeInteger(input.gst_rate_bp) || input.gst_rate_bp < 0 || input.gst_rate_bp > 10000) {
-    throw new Error("GST rate must be between 0 and 10000 basis points");
+  if (!Number.isSafeInteger(input.gst_rate_bp) || input.gst_rate_bp < 0 || input.gst_rate_bp > MAX_GST_RATE_BP) {
+    throw new Error("GST rate must be between 0 and 5000 basis points");
   }
 
   if (input.gst_rate_bp === 0) {
@@ -38,11 +38,12 @@ export function calculateGstLine(input: GstLineInput, taxInclusive: boolean, spl
   }
 
   const taxable = taxInclusive
-    ? roundHalfUpDivision(grossAfterDiscount * 10000, 10000 + input.gst_rate_bp)
+    ? roundHalfUpDivision(BigInt(grossAfterDiscount) * 10000n, 10000 + input.gst_rate_bp)
     : grossAfterDiscount;
   const tax = taxInclusive
     ? grossAfterDiscount - taxable
-    : roundHalfUpDivision(taxable * input.gst_rate_bp, 10000);
+    : roundHalfUpDivision(BigInt(taxable) * BigInt(input.gst_rate_bp), 10000);
+  const lineTotal = taxInclusive ? grossAfterDiscount : addPaise(taxable, tax);
 
   if (split === "igst") {
     return {
@@ -51,7 +52,7 @@ export function calculateGstLine(input: GstLineInput, taxInclusive: boolean, spl
       cgst_paise: 0,
       sgst_paise: 0,
       igst_paise: tax,
-      line_total_paise: taxInclusive ? grossAfterDiscount : taxable + tax
+      line_total_paise: lineTotal
     };
   }
 
@@ -63,6 +64,6 @@ export function calculateGstLine(input: GstLineInput, taxInclusive: boolean, spl
     cgst_paise: cgst,
     sgst_paise: sgst,
     igst_paise: 0,
-    line_total_paise: taxInclusive ? grossAfterDiscount : taxable + tax
+    line_total_paise: lineTotal
   };
 }

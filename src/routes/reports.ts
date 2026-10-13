@@ -15,7 +15,7 @@ interface DueRow {
   sale_count: number;
 }
 
-interface ShopReportRow {
+export interface ShopReportRow {
   shop_id: string;
   shop_name: string;
   sale_count: number;
@@ -25,6 +25,51 @@ interface ShopReportRow {
   refunds_paise: number;
   dues_collected_paise: number;
   balance_due_paise: number;
+}
+
+interface SalesReportRow {
+  shop_id: string;
+  shop_name: string;
+  sale_count: number;
+  total_billed_paise: number;
+}
+
+interface ShopNameRow { shop_id: string; shop_name: string; }
+
+interface PaymentReportRow {
+  shop_id: string;
+  cash_received_paise: number;
+  upi_received_paise: number;
+  refunds_paise: number;
+  dues_collected_paise: number;
+}
+
+interface DueReportRow {
+  shop_id: string;
+  balance_due_paise: number;
+}
+
+export function mergeReportRows(sales: SalesReportRow[], payments: PaymentReportRow[], dues: DueReportRow[], shops: ShopNameRow[] = []): ShopReportRow[] {
+  const paymentByShop = new Map(payments.map((row) => [row.shop_id, row]));
+  const dueByShop = new Map(dues.map((row) => [row.shop_id, row]));
+  const shopIds = new Set([...sales.map((row) => row.shop_id), ...payments.map((row) => row.shop_id), ...dues.map((row) => row.shop_id)]);
+  const names = new Map(shops.map((row) => [row.shop_id, row.shop_name]));
+  return [...shopIds].map((shopId) => {
+    const sale = sales.find((row) => row.shop_id === shopId);
+    const payment = paymentByShop.get(shopId);
+    const due = dueByShop.get(shopId);
+    return {
+      shop_id: shopId,
+      shop_name: sale?.shop_name ?? names.get(shopId) ?? "",
+      sale_count: sale?.sale_count ?? 0,
+      total_billed_paise: sale?.total_billed_paise ?? 0,
+      cash_received_paise: payment?.cash_received_paise ?? 0,
+      upi_received_paise: payment?.upi_received_paise ?? 0,
+      refunds_paise: payment?.refunds_paise ?? 0,
+      dues_collected_paise: payment?.dues_collected_paise ?? 0,
+      balance_due_paise: due?.balance_due_paise ?? 0
+    };
+  });
 }
 
 async function assertShopAccess(env: Env, userId: string, role: string, shopId: string): Promise<void> {
@@ -52,7 +97,7 @@ const daySummary: Handler<Env> = async (req, res) => {
   const paymentBindings = [range.from, range.to, ...shopAccessBindings(actor, shopId)];
   const dueBindings = [range.to, range.to, ...shopAccessBindings(actor, shopId)];
 
-  const [sales, payments, dues] = await Promise.all([
+  const [sales, payments, dues, shops] = await Promise.all([
     req.env.DB.prepare(
        `SELECT s.shop_id, sh.name AS shop_name, COUNT(*) AS sale_count, COALESCE(SUM(s.total_paise), 0) AS total_billed_paise
         FROM sales AS s INNER JOIN shops AS sh ON sh.id = s.shop_id
@@ -68,7 +113,7 @@ const daySummary: Handler<Env> = async (req, res) => {
         COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN p.amount_paise ELSE 0 END), 0) AS refunds_paise,
         COALESCE(SUM(CASE WHEN p.kind = 'balance' THEN p.amount_paise ELSE 0 END), 0) AS dues_collected_paise
        FROM payments AS p INNER JOIN sales AS s ON s.id = p.sale_id
-        WHERE p.received_at >= ? AND p.received_at < ?
+         WHERE p.received_at >= ? AND p.received_at < ?
           AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
           AND (? IS NULL OR s.shop_id = ?)
        GROUP BY s.shop_id LIMIT 100`
@@ -80,21 +125,15 @@ const daySummary: Handler<Env> = async (req, res) => {
           AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
           AND (? IS NULL OR s.shop_id = ?)
        GROUP BY s.shop_id LIMIT 100`
-     ).bind(...dueBindings).all<Pick<ShopReportRow, "shop_id" | "balance_due_paise">>()
+      ).bind(...dueBindings).all<Pick<ShopReportRow, "shop_id" | "balance_due_paise">>(),
+    req.env.DB.prepare(
+      `SELECT id AS shop_id, name AS shop_name FROM shops
+       WHERE (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = shops.id))
+         AND (? IS NULL OR id = ?) LIMIT 100`
+    ).bind(...shopAccessBindings(actor, shopId)).all<ShopNameRow>()
   ]);
 
-  const paymentByShop = new Map(payments.results.map((row) => [row.shop_id, row]));
-  const dueByShop = new Map(dues.results.map((row) => [row.shop_id, row]));
-  const rows: ShopReportRow[] = sales.results.map((row) => ({
-    ...row,
-    ...paymentByShop.get(row.shop_id),
-    ...dueByShop.get(row.shop_id),
-    cash_received_paise: paymentByShop.get(row.shop_id)?.cash_received_paise ?? 0,
-    upi_received_paise: paymentByShop.get(row.shop_id)?.upi_received_paise ?? 0,
-    refunds_paise: paymentByShop.get(row.shop_id)?.refunds_paise ?? 0,
-    dues_collected_paise: paymentByShop.get(row.shop_id)?.dues_collected_paise ?? 0,
-    balance_due_paise: dueByShop.get(row.shop_id)?.balance_due_paise ?? 0
-  }));
+  const rows = mergeReportRows(sales.results, payments.results, dues.results, shops.results);
   const totals = rows.reduce((sum, row) => ({
     sale_count: sum.sale_count + row.sale_count,
     total_billed_paise: sum.total_billed_paise + row.total_billed_paise,
@@ -105,6 +144,24 @@ const daySummary: Handler<Env> = async (req, res) => {
     balance_due_paise: sum.balance_due_paise + row.balance_due_paise
   }), { sale_count: 0, total_billed_paise: 0, cash_received_paise: 0, upi_received_paise: 0, refunds_paise: 0, dues_collected_paise: 0, balance_due_paise: 0 });
   res.json({ from: requestedDate, to: toDate, shops: rows, totals });
+};
+
+const todaySummary: Handler<Env> = async (req, res) => {
+  const actor = getAuthenticatedUser(req);
+  if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
+  const query = parseQuery(req, duesQuerySchema);
+  const shopId = query.shop;
+  if (!shopId) throw new BlazeError(422, "An active shop is required", { code: "SHOP_REQUIRED" });
+  await assertShopAccess(req.env, actor.id, actor.role, shopId);
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const range = istDateRange(date, date);
+  const row = await req.env.DB.prepare(
+    `SELECT COALESCE(SUM(s.total_paise), 0) AS total_paise
+     FROM sales AS s INNER JOIN shops AS sh ON sh.id = s.shop_id
+     WHERE s.shop_id = ? AND sh.active = 1 AND s.status = 'active'
+       AND s.created_at >= ? AND s.created_at < ?`
+  ).bind(shopId, range.from, range.to).first<{ total_paise: number }>();
+  res.json({ date, shop_id: shopId, total_paise: row?.total_paise ?? 0 });
 };
 
 const dues: Handler<Env> = async (req, res) => {
@@ -129,6 +186,7 @@ const dues: Handler<Env> = async (req, res) => {
 
 export function reportsRouter(): Router<Env> {
   const router = new Router<Env>();
+  router.get("/today", requireAuth, todaySummary);
   router.get("/day", requireAuth, daySummary);
   router.get("/dues", requireAuth, dues);
   return router;

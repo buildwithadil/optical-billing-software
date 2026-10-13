@@ -48,21 +48,6 @@ interface CustomerSaleRow {
   notes: string | null;
 }
 
-interface ProductSaleRow {
-  id: string;
-  category_id: string;
-  category_name: string;
-  requires_rx: number;
-  category_hsn: string | null;
-  category_gst_rate_bp: number;
-  name: string;
-  brand: string | null;
-  default_price_paise: number;
-  product_hsn: string | null;
-  product_gst_rate_bp: number | null;
-  details_json: string | null;
-}
-
 interface SaleRow {
   id: string;
   shop_id: string;
@@ -373,19 +358,19 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
   };
 }
 
-async function loadProducts(env: Env, productIds: string[]): Promise<Map<string, ProductSaleRow>> {
+async function assertActiveCategories(env: Env, categoryIds: string[]): Promise<void> {
+  if (categoryIds.length === 0) return;
   const rows = await env.DB
-    .prepare(
-      `SELECT p.id, p.category_id, c.name AS category_name, c.requires_rx, c.hsn AS category_hsn,
-              c.gst_rate_bp AS category_gst_rate_bp, p.name, p.brand, p.default_price_paise,
-              p.hsn AS product_hsn, p.gst_rate_bp AS product_gst_rate_bp, p.details_json
-       FROM products AS p
-       INNER JOIN categories AS c ON c.id = p.category_id
-       WHERE p.active = 1 AND c.active = 1 AND p.id IN (SELECT value FROM json_each(?))`
-    )
-    .bind(JSON.stringify(productIds))
-    .all<ProductSaleRow>();
-  return new Map(rows.results.map((row) => [row.id, row]));
+    .prepare("SELECT id FROM categories WHERE active = 1 AND id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(categoryIds))
+    .all<{ id: string }>();
+  if (rows.results.length !== new Set(categoryIds).size) {
+    throw new BlazeError(422, "One or more categories are unavailable", { code: "CATEGORY_NOT_FOUND" });
+  }
+}
+
+function itemNeedsPrescription(categoryName: string, lensName: string | null | undefined): boolean {
+  return categoryName.toLowerCase().includes("lens") || Boolean(lensName?.trim());
 }
 
 const createSale: Handler<Env> = async (req, res) => {
@@ -411,37 +396,28 @@ const createSale: Handler<Env> = async (req, res) => {
   const customer = await req.env.DB.prepare("SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes FROM customers WHERE id = ?").bind(input.customer_id).first<CustomerSaleRow>();
   if (!customer) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
 
-  const productIds = input.items.map((item) => item.product_id);
-  const products = await loadProducts(req.env, productIds);
-  if (products.size !== new Set(productIds).size) throw new BlazeError(422, "One or more products are unavailable", { code: "PRODUCT_NOT_FOUND" });
+  await assertActiveCategories(req.env, input.items.flatMap((item) => item.category_id ? [item.category_id] : []));
   const gstApplied = Boolean(shop.gstin?.trim());
   if (input.first_payment?.amount_paise && input.first_payment.method === "upi" && !shop.upi_vpa?.trim()) {
     throw new BlazeError(422, "This shop has no UPI ID configured", { code: "UPI_NOT_CONFIGURED" });
   }
-  const productLines = input.items.map((item) => {
-    const product = products.get(item.product_id);
-    if (!product) throw new BlazeError(422, "Product not found", { code: "PRODUCT_NOT_FOUND" });
-    const rate = gstApplied ? product.product_gst_rate_bp ?? product.category_gst_rate_bp : 0;
-    const hsn = shop.gstin?.trim() ? product.product_hsn ?? product.category_hsn : null;
-    return {
-      request: item,
-      product,
-      line: {
-        id: item.product_id,
-        category_id: product.category_id,
-        product_id: product.id,
-        category_name: product.category_name,
-        name: product.name,
-        details_json: JSON.stringify({ ...parseJsonObject(product.details_json), ...item.details }),
-        qty: item.qty,
-        unit_price_paise: product.default_price_paise,
-        hsn,
-        gst_rate_bp: rate
-      } satisfies SaleLineInput
-    };
-  });
+  const productLines = input.items.map((item) => ({
+    request: item,
+    line: {
+      id: item.category_id ?? undefined,
+      category_id: item.category_id ?? null,
+      product_id: null,
+      category_name: item.category_name,
+      name: item.name,
+      details_json: item.lens_name?.trim() ? JSON.stringify({ lens_name: item.lens_name.trim() }) : null,
+      qty: item.qty,
+      unit_price_paise: item.unit_price_paise,
+      hsn: gstApplied ? item.hsn ?? null : null,
+      gst_rate_bp: gstApplied ? item.gst_rate_bp : 0
+    } satisfies SaleLineInput
+  }));
 
-  const requiresPrescription = productLines.some((item) => item.product.requires_rx === 1);
+  const requiresPrescription = productLines.some((item) => itemNeedsPrescription(item.line.category_name, item.request.lens_name));
   if (requiresPrescription && !input.prescription_id) {
     throw new BlazeError(422, "A prescription is required for one or more selected items", { code: "PRESCRIPTION_REQUIRED" });
   }
@@ -451,13 +427,19 @@ const createSale: Handler<Env> = async (req, res) => {
   }
 
   const taxSplit = shop.state_code && customer.state_code && shop.state_code !== customer.state_code ? "igst" : "cgst_sgst";
-  const totals = calculateSaleTotals({
-    lines: productLines.map((item) => item.line),
-    discount: input.discount,
-    gst_applied: gstApplied,
-    tax_inclusive: shop.tax_inclusive === 1,
-    tax_split: taxSplit
-  });
+  let totals: ReturnType<typeof calculateSaleTotals>;
+  try {
+    totals = calculateSaleTotals({
+      lines: productLines.map((item) => item.line),
+      discount: input.discount,
+      gst_applied: gstApplied,
+      tax_inclusive: shop.tax_inclusive === 1,
+      tax_split: taxSplit
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Sale totals are outside the supported bounds";
+    throw new BlazeError(422, message, { code: "SALE_TOTALS_INVALID" });
+  }
   const fy = financialYear(new Date());
   const createdAt = new Date().toISOString();
   const shopSnapshot = JSON.stringify(snapshotShop(shop));

@@ -1,7 +1,14 @@
 export type Paise = number;
+// ₹10,00,00,000 per unit. Aggregate caps include the maximum exclusive GST.
+export const MAX_UNIT_PRICE_PAISE = 10_000_000_000;
+export const MAX_QUANTITY = 99;
+export const MAX_SALE_ITEMS = 100;
+export const MAX_GST_RATE_BP = 5000;
+export const MAX_LINE_PAISE = 1_485_000_000_000;
+export const MAX_MONEY_PAISE = 148_500_000_000_000;
 
 export function assertPaise(value: number, label = "Amount"): Paise {
-  if (!Number.isSafeInteger(value)) throw new Error(`${label} must be an integer number of paise`);
+  if (!Number.isSafeInteger(value)) throw new Error(`${label} must be a safe integer number of paise`);
   return value;
 }
 
@@ -12,7 +19,7 @@ export function assertNonNegativePaise(value: number, label = "Amount"): Paise {
 }
 
 export function addPaise(...values: number[]): Paise {
-  return assertPaise(values.reduce((total, value) => total + assertPaise(value), 0));
+  return assertPaise(Number(values.reduce((total, value) => total + BigInt(assertPaise(value)), 0n)));
 }
 
 export function subtractPaise(left: number, right: number): Paise {
@@ -22,7 +29,8 @@ export function subtractPaise(left: number, right: number): Paise {
 export function multiplyPaise(value: number, quantity: number): Paise {
   assertNonNegativePaise(value, "Unit price");
   if (!Number.isSafeInteger(quantity) || quantity < 0) throw new Error("Quantity must be a non-negative integer");
-  return assertPaise(value * quantity, "Line amount");
+  const result = BigInt(value) * BigInt(quantity);
+  return assertPaise(Number(result), "Line amount");
 }
 
 /** Convert a decimal rupee string to integer paise without using floating point. */
@@ -44,17 +52,21 @@ export function paiseToRupees(value: number): string {
   return value < 0 ? `-${formatted}` : formatted;
 }
 
-export function roundHalfUpDivision(numerator: number, denominator: number): number {
-  assertPaise(numerator, "Numerator");
+export function roundHalfUpDivision(numerator: number | bigint, denominator: number): number {
+  // Products used for percentages/allocations are intermediates, not money amounts.
+  if (typeof numerator === "number" && !Number.isSafeInteger(numerator)) throw new Error("Numerator must be a safe integer or bigint");
   if (!Number.isSafeInteger(denominator) || denominator <= 0) throw new Error("Denominator must be positive");
-  if (numerator >= 0) return Math.floor((numerator + Math.floor(denominator / 2)) / denominator);
-  return -Math.floor((-numerator + Math.floor(denominator / 2)) / denominator);
+  const n = BigInt(numerator);
+  const d = BigInt(denominator);
+  const rounded = n >= 0n ? (n + d / 2n) / d : -((-n + d / 2n) / d);
+  return assertPaise(Number(rounded), "Calculated amount");
 }
 
 export function roundToNearestRupeePaise(value: number): Paise {
   assertPaise(value);
-  if (value >= 0) return Math.floor((value + 50) / 100) * 100;
-  return -Math.floor((-value + 50) / 100) * 100;
+  const amount = BigInt(value);
+  const rounded = amount >= 0n ? ((amount + 50n) / 100n) * 100n : -(((-amount + 50n) / 100n) * 100n);
+  return assertPaise(Number(rounded), "Rounded amount");
 }
 
 export function formatINR(paise: number): string {

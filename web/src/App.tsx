@@ -12,6 +12,7 @@ import { SetupPage } from "./pages/SetupPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SaleWizardPage } from "./pages/SaleWizardPage";
 import { SaleDetailPage } from "./pages/SaleDetailPage";
+import { SalesPage } from "./pages/SalesPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { BackupPage } from "./pages/BackupPage";
@@ -77,7 +78,7 @@ function AppShell() {
 
   const navItems = [
     { to: "/", label: "Home", icon: House },
-    { to: "/reports", label: "Sales", icon: ChartNoAxesColumn },
+    { to: "/sales", label: "Sales", icon: ChartNoAxesColumn },
     { to: "/customers", label: "Customers", icon: Users },
     ...(user?.role === "admin" ? [{ to: "/settings", label: "Settings", icon: Settings }] : [])
   ];
@@ -90,7 +91,7 @@ function AppShell() {
       </aside>
       <header className="border-b border-rule bg-bg lg:pl-64"><div className="mx-auto flex min-h-16 max-w-[960px] items-center justify-between gap-4 px-5 sm:px-8"><div className="lg:hidden"><p className="font-display text-lg font-bold">{theme.appName}</p><p className="text-sm text-muted">{user?.name}</p></div><div className="ml-auto flex items-center gap-2"><Button className="lg:hidden" variant="secondary" size="sm" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-4" />{isBusy ? "Signing out" : "Sign out"}</Button></div></div></header>
       <main className="pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pl-64 lg:pb-0"><Outlet /></main>
-      <nav className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "text-fg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
+      <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-4" : "grid-cols-3"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "text-fg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
     </div>
   );
 }
@@ -102,6 +103,7 @@ function AppRoutes() {
       <Route path="/login" element={<LoginGuard />} />
       <Route element={<ProtectedRoute />}>
         <Route path="invoice/:saleId" element={<InvoicePage />} />
+        <Route path="sale/new" element={<SaleWizardPage />} />
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route element={<AdminRoute />}>
@@ -111,7 +113,7 @@ function AppRoutes() {
           </Route>
           <Route path="customers" element={<CustomersPage />} />
           <Route path="customers/:id" element={<CustomerDetailPage />} />
-          <Route path="sale/new" element={<SaleWizardPage />} />
+          <Route path="sales" element={<SalesPage />} />
           <Route path="sales/:id" element={<SaleDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
         </Route>

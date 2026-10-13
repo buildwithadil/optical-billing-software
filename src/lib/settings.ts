@@ -1,11 +1,5 @@
-import { defaultTheme, themeSchema, type CatalogOptions, type GeneralSettings, type Theme } from "../../shared/schemas";
+import { defaultTheme, themeSchema, type GeneralSettings, type Theme } from "../../shared/schemas";
 import type { Env } from "../types";
-
-export const defaultCatalogOptions: CatalogOptions = {
-  lensTypes: ["Single Vision", "Bifocal", "Progressive"],
-  indexes: ["1.56", "1.60", "1.67", "1.74"],
-  coatings: ["Clear", "Anti-Reflective", "Blue Cut", "Photochromic"]
-};
 
 export const defaultGeneralSettings: GeneralSettings = {
   appName: defaultTheme.appName,

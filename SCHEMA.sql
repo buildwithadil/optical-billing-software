@@ -70,15 +70,15 @@ CREATE TABLE login_attempts (
   updated_at    TEXT NOT NULL
 );
 
--- ───────── Settings (theme, general, catalog options) ─────────
+-- ───────── Settings (theme and general; legacy catalog options are unused) ─────────
 CREATE TABLE settings (
-  key         TEXT PRIMARY KEY,                   -- 'theme' | 'general' | 'catalog_options'
+  key         TEXT PRIMARY KEY,                   -- 'theme' | 'general' (legacy catalog_options rows are unused)
   value       TEXT NOT NULL,                      -- JSON
   updated_at  TEXT NOT NULL,
   updated_by  TEXT REFERENCES users(id)
 );
 
--- ───────── Catalog ─────────
+-- ───────── Categories (names only; products table is retained but unused) ─────────
 CREATE TABLE categories (
   id            TEXT PRIMARY KEY,
   name          TEXT NOT NULL,                    -- Frame, Lens, Contact Lens, Sunglasses, Accessory...
@@ -103,6 +103,7 @@ CREATE TABLE products (
   active               INTEGER NOT NULL DEFAULT 1,
   created_at           TEXT NOT NULL
 );
+-- Products are retained for historical foreign keys only and are not used by the application.
 CREATE INDEX idx_products_category ON products(category_id, active);
 
 -- ───────── Customers & prescriptions ─────────
