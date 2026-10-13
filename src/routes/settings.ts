@@ -1,12 +1,11 @@
 import { BlazeError, Router } from "blazefw";
 import type { Handler } from "blazefw";
-import { defaultTheme, generalSettingsSchema, catalogOptionsSchema, themeUpdateSchema } from "../../shared/schemas";
+import { defaultTheme, generalSettingsSchema, themeUpdateSchema } from "../../shared/schemas";
 import { accentForSurface, bestContrastText } from "../../shared/theme";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
 import { parseJson } from "../lib/http";
 import {
-  defaultCatalogOptions,
   defaultGeneralSettings,
   readSetting,
   readTheme,
@@ -81,31 +80,6 @@ const putGeneral: Handler<Env> = async (req, res) => {
   res.json(value);
 };
 
-const getCatalogOptions: Handler<Env> = async (req, res) => {
-  res.json(await readSetting(req.env, "catalog_options", defaultCatalogOptions));
-};
-
-const putCatalogOptions: Handler<Env> = async (req, res) => {
-  const user = getAuthenticatedUser(req);
-  if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
-
-  const value = await parseJson(req, catalogOptionsSchema);
-  const at = new Date().toISOString();
-  await req.env.DB.batch([
-    settingUpsertStatement(req.env, "catalog_options", value, user.id, at),
-    auditStatement(req.env, {
-      userId: user.id,
-      action: "settings.catalog_options.update",
-      entity: "settings",
-      entityId: "catalog_options",
-      metadata: { lensTypes: value.lensTypes.length, indexes: value.indexes.length, coatings: value.coatings.length },
-      at
-    })
-  ]);
-
-  res.json(value);
-};
-
 export function settingsRouter(): Router<Env> {
   const router = new Router<Env>();
 
@@ -113,8 +87,5 @@ export function settingsRouter(): Router<Env> {
   router.put("/theme", requireAuth, requireRole("admin"), putTheme);
   router.get("/general", requireAuth, requireRole("admin"), getGeneral);
   router.put("/general", requireAuth, requireRole("admin"), putGeneral);
-  router.get("/catalog_options", requireAuth, requireRole("admin"), getCatalogOptions);
-  router.put("/catalog_options", requireAuth, requireRole("admin"), putCatalogOptions);
-
   return router;
 }

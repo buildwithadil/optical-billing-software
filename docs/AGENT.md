@@ -70,7 +70,7 @@ If a task seems to need one of these, stop and ask.
 │   ├─ index.ts           # createApp, middleware, mount routers, export fetch
 │   ├─ types.ts           # Env, request augmentation
 │   ├─ middleware/        # requireAuth, requireRole, requireShop, errors
-│   ├─ routes/            # auth, shops, users, catalog, customers, sales, reports, settings, export
+│   ├─ routes/            # auth, shops, users, categories, customers, sales, reports, settings, export
 │   └─ lib/               # crypto (PBKDF2, tokens), db helpers, audit, fy/date helpers
 └─ web/                   # Vite React app (builds to web/dist)
     └─ src/ (pages, components, hooks, lib, styles)
@@ -94,7 +94,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 | View customers + their history | yes | yes (customers are shared across shops) |
 | View sales | all shops | assigned shops only |
 | Cancel a sale / record a refund | yes | **no** |
-| Shops, users, catalog, theme, tax, invoice settings | yes | **no (no access, API returns 403)** |
+| Shops, users, categories, theme, invoice settings | yes | **no (no access, API returns 403)** |
 | Reports (day summary, dues) | all shops | own shop(s), day view |
 | Export / backup | yes | no |
 | Audit log | yes | no |
@@ -112,7 +112,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 - Sale ID is a **client-generated UUID** (idempotency key). A retried request with the same ID returns the existing sale and never creates a duplicate.
 - Sale creation is **one atomic `DB.batch([...])`**: (1) increment `invoice_counters`, (2) insert sale using the counter value via subquery, (3) insert items, (4) insert first payment (if any), (5) insert audit row. If anything fails, the whole batch rolls back (no counter gap).
 - **Never delete** sales or payments. Cancel instead (admin only): status → `cancelled`, reason required, number stays used and printed as CANCELLED.
-- **Snapshots:** the sale stores a JSON snapshot of the shop (name, address, phone, GSTIN, logo, footer/terms, invoice style) and of the customer, plus per-item name/price/HSN/rate. Changing settings or the catalog later **must never change an old bill.**
+- **Snapshots:** the sale stores a JSON snapshot of the shop (name, address, phone, GSTIN, logo, footer/terms, invoice style) and of the customer, plus per-item category/name/price/HSN/rate. Changing settings later **must never change an old bill.**
 
 ### 5.2 Payments (advance + balance)
 - Methods: `cash` or `upi` only.
@@ -135,7 +135,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 ### 5.4 GST (optional, per shop)
 - **GST is applied only if the shop's `gstin` is filled.** If empty: no GST calculation, no GST lines, no GSTIN, no HSN, and the document is titled **"Invoice"**. Do not mention GST anywhere on the bill.
 - If `gstin` is filled: document title **"Tax Invoice"**, show GSTIN, HSN per line, and the tax breakup.
-- Rates are **configured in the catalog** (per category, overridable per product) in basis points (1200 = 12%). Do **not** hard-code any rate.
+- GST rates are typed per item in basis points (1200 = 12%). Do **not** hard-code any rate.
 - Shop setting `tax_inclusive` (default true): prices include GST (back-calculate) or GST is added on top.
 - Split: CGST + SGST by default (intra-state). Use IGST only if the shop's state code and the customer's state code are both set and differ.
 - Discount is entered once per sale (amount or %) and **allocated proportionally across lines** before tax.
@@ -177,10 +177,10 @@ Auth
 
 Settings & admin (admin only unless noted)
 - `GET /settings/theme` — **public** (login screen branding), `PUT /settings/theme`
-- `GET/PUT /settings/general` (app name, defaults, invoice defaults, catalog options: lens types, indexes, coatings)
+- `GET/PUT /settings/general` (app name and invoice defaults)
 - `GET/POST/PATCH /shops` (`GET` returns only accessible shops for shopkeepers, with public fields)
 - `GET/POST/PATCH /users`, `POST /users/:id/reset-password`, `PUT /users/:id/shops`
-- `GET /catalog` (all roles: active categories + products + options), `POST/PATCH /catalog/categories`, `POST/PATCH /catalog/products`
+- `GET /categories` (all roles: active category names), `POST/PATCH /categories` (admin)
 
 Operations
 - `GET /customers?q=&cursor=`, `POST /customers`, `GET /customers/:id` (with history), `PATCH /customers/:id`
@@ -211,7 +211,7 @@ Conventions
 - CSRF: `SameSite=Strict` + require `Content-Type: application/json` and an `X-Requested-With` header on all mutating requests.
 - Security headers via Blaze security middleware (CSP, no framing, `nosniff`, `Referrer-Policy`).
 - Error responses must never leak stack traces or SQL.
-- Audit log (`audit_log`) records: login, failed login, sale create/cancel, payment, refund, any settings/user/shop/catalog change, password reset.
+- Audit log (`audit_log`) records: login, failed login, sale create/cancel, payment, refund, any settings/user/shop/category change, password reset.
 - Passwords/PINs are never logged or returned.
 
 ---
@@ -243,14 +243,14 @@ Conventions
 2. **Home** — big **New sale** button, today's total for the active shop, **Dues** list (customers with balance), recent sales, search. Shop switcher only if the user has several shops.
 3. **Sale wizard** (full-screen steps, back-safe, sticky total bar):
    1. Customer (search-as-you-type; inline "Add new" = name + phone)
-   2. Items (category → product → price; add multiple; lens detail chips)
+   2. Items (category name → item name → price; add multiple; optional lens name)
    3. Prescription (R/L grid, "last Rx", "copy R→L", "More" collapsed)
    4. Payment (Full / Advance segmented; Cash / UPI segmented; amount; QR for UPI)
    5. Done — invoice preview, **Print / Save PDF**, WhatsApp share, "New sale"
 4. **Sale detail** — items, Rx, payments timeline, **Collect balance** button, Print.
 5. **Customers** — list/search, customer detail with history, add Rx.
 6. **Reports** — day summary (cash vs UPI), dues.
-7. **Settings (admin only)** — Shops, Users, Catalog, Branding/Theme, Tax & invoice, Backup/Export, Audit log.
+7. **Settings (admin only)** — Shops, Users, Branding/Theme, Backup/Export, Audit log.
 
 Empty, loading (skeleton) and error states are required on every screen. Toasts for success; inline messages for validation.
 
@@ -259,7 +259,7 @@ Empty, loading (skeleton) and error states are required on every screen. Toasts 
 ## 10. Offline tolerance (keep it simple and safe)
 
 Not a full offline-first sync. Required behavior:
-- **PWA**: web manifest + service worker caching the app shell, so the app opens offline and can be installed. Never cache `/api` responses except the catalog (stale-while-revalidate) and the theme.
+- **PWA**: web manifest + service worker caching the app shell, so the app opens offline and can be installed. Never cache `/api` responses except the theme.
 - **Draft persistence**: the sale wizard saves its draft to `localStorage` on every change and restores it after refresh/crash. Clear it after a successful save.
 - **Idempotent save** with client-generated sale/payment UUIDs; on network failure show **"No connection — your sale is safe on this device"** with a **Retry** button. Retrying never duplicates.
 - **No invoice number without the server.** If offline, the sale cannot be finalized; keep the draft and let the user retry when online.
@@ -309,7 +309,7 @@ Not a full offline-first sync. Required behavior:
 
 - [x] P1 Scaffold, schema, deploy skeleton
 - [x] P2 Auth, sessions, roles
-- [x] P3 Settings: shops, users, catalog, theme, tax
+- [x] P3 Settings: shops, users, categories, theme, invoice settings
 - [x] P4 Customers & prescriptions
 - [x] P5 Sale wizard + totals/GST
 - [x] P6 Payments, advance/balance, UPI QR
