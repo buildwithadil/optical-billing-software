@@ -16,17 +16,36 @@ interface AuthContextValue {
   setupOpen: boolean;
   user: PublicUser | null;
   shops: PublicShop[];
+  activeShopId: string | null;
+  setActiveShopId: (shopId: string) => void;
   isBusy: boolean;
   error: string | null;
   login: (username: string, password: string) => Promise<void>;
   setupAccount: (username: string, name: string, password: string, setupToken: string) => Promise<void>;
   logout: () => Promise<void>;
+  refreshShops: () => Promise<void>;
   retry: () => void;
   clearError: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 const AUTH_CACHE_KEY = "optical-pos-auth-state";
+const ACTIVE_SHOP_KEY = "optical-pos-active-shop";
+
+function storedShopId(): string | null {
+  try { return window.localStorage.getItem(ACTIVE_SHOP_KEY); } catch { return null; }
+}
+
+function saveShopId(shopId: string | null): void {
+  try {
+    if (shopId) window.localStorage.setItem(ACTIVE_SHOP_KEY, shopId);
+    else window.localStorage.removeItem(ACTIVE_SHOP_KEY);
+  } catch { /* Shop switching still works when storage is unavailable. */ }
+}
+
+function assignedShopId(shops: PublicShop[], preferred: string | null): string | null {
+  return shops.some((shop) => shop.id === preferred) ? preferred : shops[0]?.id ?? null;
+}
 
 function cachedAuth(): AuthMeResponse | null {
   try {
@@ -54,6 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [setupOpen, setSetupOpen] = useState(false);
   const [user, setUser] = useState<PublicUser | null>(null);
   const [shops, setShops] = useState<PublicShop[]>([]);
+  const [activeShopId, setActiveShopIdState] = useState<string | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
@@ -77,6 +97,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         saveAuth(me);
         setUser(me.user);
         setShops(me.shops);
+        const nextShopId = assignedShopId(me.shops, storedShopId());
+        setActiveShopIdState(nextShopId);
+        saveShopId(nextShopId);
         setSetupOpen(false);
         setStatus("authenticated");
         return;
@@ -86,10 +109,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (cached && meResult.reason instanceof TypeError) {
         setUser(cached.user);
         setShops(cached.shops);
+        const nextShopId = assignedShopId(cached.shops, storedShopId());
+        setActiveShopIdState(nextShopId);
+        saveShopId(nextShopId);
         setSetupOpen(false);
         setStatus("authenticated");
         return;
       }
+
+      setUser(null);
+      setShops([]);
+      setActiveShopIdState(null);
+      saveShopId(null);
+      try { window.localStorage.removeItem(AUTH_CACHE_KEY); } catch { /* Best effort. */ }
 
       if (setupResult.status === "fulfilled") {
         const setup = setupStatusSchema.parse(setupResult.value);
@@ -119,6 +151,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     function expireSession() {
       setUser(null);
       setShops([]);
+      setActiveShopIdState(null);
+      saveShopId(null);
+      try { window.localStorage.removeItem(AUTH_CACHE_KEY); } catch { /* Best effort. */ }
       setStatus("unauthenticated");
       setError("Your session expired. Sign in again; your saved sale draft is still on this device.");
     }
@@ -137,6 +172,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       saveAuth(me);
       setUser(me.user);
       setShops(me.shops);
+      const nextShopId = assignedShopId(me.shops, storedShopId());
+      setActiveShopIdState(nextShopId);
+      saveShopId(nextShopId);
       setSetupOpen(false);
       setStatus("authenticated");
     } catch (caught) {
@@ -181,10 +219,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setUser(null);
       setShops([]);
+      setActiveShopIdState(null);
+      saveShopId(null);
+      try { window.localStorage.removeItem(AUTH_CACHE_KEY); } catch { /* Best effort. */ }
       setStatus("unauthenticated");
       setSetupOpen(false);
       setIsBusy(false);
     }
+  }
+
+  function setActiveShopId(shopId: string): void {
+    if (!shops.some((shop) => shop.id === shopId)) return;
+    setActiveShopIdState(shopId);
+    saveShopId(shopId);
+  }
+
+  async function refreshShops(): Promise<void> {
+    const me = validateMe(await apiRequest<unknown>("/api/auth/me"));
+    saveAuth(me);
+    setUser(me.user);
+    setShops(me.shops);
+    const nextShopId = assignedShopId(me.shops, storedShopId() ?? activeShopId);
+    setActiveShopIdState(nextShopId);
+    saveShopId(nextShopId);
   }
 
   const value = useMemo<AuthContextValue>(
@@ -193,15 +250,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setupOpen,
       user,
       shops,
+      activeShopId,
+      setActiveShopId,
       isBusy,
       error,
       login,
       setupAccount,
       logout,
+      refreshShops,
       retry: () => setRetryKey((value) => value + 1),
       clearError: () => setError(null)
     }),
-    [status, setupOpen, user, shops, isBusy, error]
+    [status, setupOpen, user, shops, activeShopId, isBusy, error]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

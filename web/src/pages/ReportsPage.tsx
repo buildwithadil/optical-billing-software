@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { formatINR } from "../../../shared/money";
-import type { PublicShop } from "../../../shared/schemas";
 import { ApiError, apiRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { Button, EmptyState, Input, ListRow, MoneyText, Select, Skeleton } from "../components/ui";
@@ -10,29 +10,59 @@ interface ReportResponse { from: string; to: string; shops: ReportRow[]; totals:
 function todayIst(): string { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()); }
 
 export function ReportsPage() {
-  const { shops, user } = useAuth();
-  const [shopId, setShopId] = useState("");
+  const { shops, user, activeShopId, setActiveShopId } = useAuth();
   const [from, setFrom] = useState(todayIst);
   const [to, setTo] = useState(todayIst);
+  const [range, setRange] = useState(() => ({ from: todayIst(), to: todayIst(), revision: 0 }));
+  const activeShop = shops.find((shop) => shop.id === activeShopId);
+  const dayOnly = user?.role === "shopkeeper";
+
+  return (
+    <main className="mx-auto max-w-[960px] px-5 py-8 sm:px-8 sm:py-12">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div><p className="text-sm text-muted">{activeShop?.name ?? "Operations"}</p><h1 className="mt-1 font-display text-3xl font-bold">Reports</h1><p className="mt-2 text-sm text-muted">Sales and payments for the active shop. Dates are in IST.</p></div>
+        <Link className="text-sm underline" to="/sales">View sales</Link>
+      </header>
+      {!activeShop ? <EmptyState title="No shop available" description="An active assigned shop is required to view reports." /> : <>
+        <form className="mt-8 grid gap-4 rounded-token border border-rule bg-surface p-5 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); setRange((current) => ({ from, to: dayOnly ? from : to, revision: current.revision + 1 })); }}>
+          <Input label={dayOnly ? "Date" : "From"} type="date" required max={dayOnly ? undefined : to} value={from} onChange={(event) => setFrom(event.target.value)} />
+          {!dayOnly ? <Input label="To" type="date" required min={from} value={to} onChange={(event) => setTo(event.target.value)} /> : null}
+          {shops.length > 1 ? <Select label="Change shop" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option value={shop.id} key={shop.id}>{shop.name}</option>)}</Select> : null}
+          <Button className="self-end" variant="primary" type="submit">Run report</Button>
+        </form>
+        <ReportResults key={JSON.stringify([activeShopId, range])} shopId={activeShop.id} from={range.from} to={dayOnly ? range.from : range.to} />
+      </>}
+    </main>
+  );
+}
+
+function ReportResults({ shopId, from, to }: { shopId: string; from: string; to: string }) {
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const accessibleShops = useMemo<PublicShop[]>(() => shops, [shops]);
+  const [retryKey, setRetryKey] = useState(0);
 
-  async function load() {
-    setLoading(true); setError(null);
-    const params = new URLSearchParams({ from, to }); if (shopId) params.set("shop", shopId);
-    try { setReport(await apiRequest<ReportResponse>(`/api/reports/day?${params.toString()}`)); }
-    catch (caught) { setError(caught instanceof ApiError ? caught.message : "Reports could not be loaded."); }
-    finally { setLoading(false); }
-  }
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setReport(null);
+    const params = new URLSearchParams({ shop: shopId, from, to });
+    void apiRequest<ReportResponse>(`/api/reports/day?${params}`, { signal: controller.signal })
+      .then((response) => { if (!controller.signal.aborted) setReport(response); })
+      .catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught instanceof ApiError ? caught.message : "Reports could not be loaded."); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [shopId, from, to, retryKey]);
+
   const metrics = report ? [["Billed", report.totals.total_billed_paise], ["Cash", report.totals.cash_received_paise], ["UPI", report.totals.upi_received_paise], ["Refunds", report.totals.refunds_paise], ["Dues collected", report.totals.dues_collected_paise], ["Balance due", report.totals.balance_due_paise]] as const : [];
 
-  return <main className="mx-auto max-w-[960px] px-5 py-8 sm:px-8 sm:py-12"><header><p className="text-sm text-muted">Operations</p><h1 className="mt-1 font-display text-3xl font-bold">Reports</h1><p className="mt-2 text-sm text-muted">Recorded sales and payment totals.</p></header>
-    <form className="mt-8 grid gap-4 rounded-token border border-rule bg-surface p-5 sm:grid-cols-4" onSubmit={(event) => { event.preventDefault(); void load(); }}><Input label="From" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /><Input label="To" type="date" value={to} onChange={(event) => setTo(event.target.value)} /><Select label="Shop" value={shopId} onChange={(event) => setShopId(event.target.value)}><option value="">All shops</option>{accessibleShops.map((shop) => <option value={shop.id} key={shop.id}>{shop.name}</option>)}</Select><Button className="self-end" variant="primary" type="submit" loading={loading}>Run report</Button></form>
-    {error ? <section className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-5 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3 px-0 underline" size="inline" variant="link" type="button" onClick={() => void load()}>Try again</Button></section> : null}
-    {loading ? <div className="mt-6 grid gap-3 sm:grid-cols-3">{[1, 2, 3, 4, 5, 6].map((item) => <Skeleton className="h-24" key={item} />)}</div> : null}
-    {!loading && report ? <><section className="mt-8 grid gap-3 sm:grid-cols-3">{metrics.map(([label, value]) => <div className="rounded-token border border-rule bg-surface p-4" key={label}><p className="text-[13px] text-muted">{label}</p><p className="mt-2 font-display text-2xl font-bold"><MoneyText paise={value} /></p></div>)}</section><section className="mt-10"><div className="flex items-end justify-between gap-4"><div><h2 className="font-display text-xl font-bold">By shop</h2><p className="mt-1 text-sm text-muted">{report.totals.sale_count} sale{report.totals.sale_count === 1 ? "" : "s"} from {report.from} to {report.to}</p></div><span className="text-sm text-muted">{user?.role === "admin" ? "All accessible shops" : "Assigned shops"}</span></div>{report.shops.length === 0 ? <EmptyState title="No sales recorded" description="Choose another date or shop." /> : <div className="mt-4">{report.shops.map((row) => <ListRow key={row.shop_id} title={row.shop_name} subtitle={`${row.sale_count} sale${row.sale_count === 1 ? "" : "s"} · Cash ${formatINR(row.cash_received_paise)} · UPI ${formatINR(row.upi_received_paise)}`} value={<MoneyText paise={row.total_billed_paise} />} />)}</div>}</section></> : null}
-  </main>;
+  return <>
+    {error ? <section className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-5 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3" type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</Button></section> : null}
+    {loading ? <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Loading report">{[1, 2, 3, 4, 5, 6].map((item) => <Skeleton className="h-24" key={item} />)}</div> : null}
+    {!loading && report ? <>
+      <section className="mt-8 grid gap-3 sm:grid-cols-3">{metrics.map(([label, value]) => <div className="rounded-token border border-rule bg-surface p-4" key={label}><p className="text-[13px] text-muted">{label}</p><p className="mt-2 font-display text-2xl font-bold"><MoneyText paise={value} /></p></div>)}</section>
+      <section className="mt-10"><h2 className="font-display text-xl font-bold">Shop summary</h2><p className="mt-1 text-sm text-muted">{report.totals.sale_count} sale{report.totals.sale_count === 1 ? "" : "s"} from {report.from} to {report.to}</p>{report.shops.length === 0 ? <EmptyState title="No activity recorded" description="Choose another date or shop." /> : <div className="mt-4">{report.shops.map((row) => <ListRow key={row.shop_id} title={row.shop_name} subtitle={`${row.sale_count} sale${row.sale_count === 1 ? "" : "s"} · Cash ${formatINR(row.cash_received_paise)} · UPI ${formatINR(row.upi_received_paise)}`} value={<MoneyText paise={row.total_billed_paise} />} />)}</div>}</section>
+    </> : null}
+  </>;
 }

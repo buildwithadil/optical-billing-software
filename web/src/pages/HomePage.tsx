@@ -1,52 +1,104 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, ChevronDown } from "lucide-react";
-import type { PublicShop } from "../../../shared/schemas";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
-import { apiRequest } from "../lib/api";
-import { Badge, Button, EmptyState, ListRow, MoneyText, SearchField, Skeleton } from "../components/ui";
+import { ApiError, apiRequest } from "../lib/api";
+import { Badge, Button, EmptyState, ListRow, MoneyText, SearchField, Select, Skeleton } from "../components/ui";
 
 interface DueRow { customer_id: string; customer_name: string; customer_phone: string; due_paise: number; sale_count: number; }
-interface SaleRow { id: string; invoice_no: string; customer_name: string; total_paise: number; payment_status: "Paid" | "Due" | "Cancelled"; created_at: string; }
+interface SaleRow { id: string; invoice_no: string; customer_name: string; customer_phone: string; total_paise: number; payment_status: "Paid" | "Due" | "Cancelled"; created_at: string; }
+interface TodayResponse { total_paise: number; }
 
-function today(): string { return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date()); }
-function badgeFor(status: SaleRow["payment_status"]) { return status === "Paid" ? <Badge variant="paid">Paid</Badge> : status === "Due" ? <Badge variant="due">Due</Badge> : <Badge variant="cancelled">Cancelled</Badge>; }
+function displayDate(value: Date): string {
+  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(value);
+}
 
 export function HomePage() {
-  const { user, shops } = useAuth();
+  const { activeShopId } = useAuth();
+  return <ShopHome key={activeShopId ?? "no-shop"} />;
+}
+
+function ShopHome() {
+  const { user, shops, activeShopId, setActiveShopId } = useAuth();
+  const navigate = useNavigate();
   const [dues, setDues] = useState<DueRow[]>([]);
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const activeShop: PublicShop | undefined = shops[0];
+  const [billedToday, setBilledToday] = useState(0);
+  const [retryKey, setRetryKey] = useState(0);
+  const activeShop = shops.find((shop) => shop.id === activeShopId);
 
   useEffect(() => {
-    let cancelled = false;
-    Promise.all([
-      apiRequest<{ dues: DueRow[] }>("/api/reports/dues"),
-      apiRequest<{ sales: SaleRow[] }>("/api/sales?limit=8")
-    ]).then(([dueResponse, salesResponse]) => {
-      if (cancelled) return;
+    const controller = new AbortController();
+    setLoading(Boolean(activeShopId));
+    setError(null);
+    setDues([]);
+    setSales([]);
+    setBilledToday(0);
+    if (!activeShopId) return () => controller.abort();
+
+    const params = new URLSearchParams({ shop: activeShopId });
+    const init = { signal: controller.signal };
+    void Promise.all([
+      apiRequest<{ dues: DueRow[] }>(`/api/reports/dues?${params}`, init),
+      apiRequest<{ sales: SaleRow[] }>(`/api/sales?${params}&limit=8`, init),
+      apiRequest<TodayResponse>(`/api/reports/today?${params}`, init)
+    ]).then(([dueResponse, salesResponse, reportResponse]) => {
+      if (controller.signal.aborted) return;
       setDues(dueResponse.dues);
       setSales(salesResponse.sales);
-    }).catch(() => { if (!cancelled) setError("Home data could not be loaded."); }).finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [shops]);
+      setBilledToday(reportResponse.total_paise);
+    }).catch((caught: unknown) => {
+      if (!controller.signal.aborted) setError(caught instanceof ApiError ? caught.message : "Home data could not be loaded.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [activeShopId, retryKey]);
 
   const filteredSales = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return needle ? sales.filter((sale) => `${sale.invoice_no} ${sale.customer_name}`.toLowerCase().includes(needle)) : sales;
+    return needle ? sales.filter((sale) => `${sale.invoice_no} ${sale.customer_name} ${sale.customer_phone}`.toLowerCase().includes(needle)) : sales;
   }, [query, sales]);
-  const billedToday = sales.reduce((sum, sale) => sum + sale.total_paise, 0);
   const totalDue = dues.reduce((sum, due) => sum + due.due_paise, 0);
   if (!user) return null;
 
-  return <main className="mx-auto max-w-[960px] px-5 py-8 sm:px-8 sm:py-12">
-    <header className="flex items-start justify-between gap-4"><div><p className="text-sm text-muted">{today()}</p><h1 className="mt-1 font-display text-3xl font-bold">{activeShop?.name ?? "Billing workspace"}</h1></div>{shops.length > 1 ? <Button variant="secondary" size="sm" type="button">Change shop <ChevronDown className="size-4" /></Button> : null}</header>
-    <Link className="mt-8 block" to="/sale/new"><Button className="w-full" variant="primary" icon={<ArrowRight className="size-5" />}>New sale</Button></Link>
-    <section className="mt-8 grid gap-3 sm:grid-cols-2"><div className="rounded-token border border-rule bg-surface p-4"><p className="text-[13px] text-muted">Today</p><p className="mt-2 font-display text-3xl font-bold"><MoneyText paise={billedToday} /></p><p className="mt-1 text-sm text-muted">Billed across recent sales</p></div><Link className="rounded-token border border-rule bg-surface p-4 hover:bg-surface" to="/reports"><p className="text-[13px] text-muted">Dues</p><p className="mt-2 font-display text-3xl font-bold"><MoneyText paise={totalDue} /></p><p className="mt-1 text-sm text-muted">{dues.length} customer{dues.length === 1 ? "" : "s"} with a balance</p></Link></section>
-    {error ? <p className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert">{error}</p> : null}
-    <section className="mt-10"><div className="flex items-end justify-between gap-4"><div><h2 className="font-display text-xl font-bold">Recent sales</h2><p className="mt-1 text-sm text-muted">Search by invoice number or customer.</p></div></div><div className="mt-4"><SearchField label="Search recent sales" placeholder="Invoice or customer" value={query} onChange={(event) => setQuery(event.target.value)} /></div>{loading ? <div className="mt-4 space-y-1">{[1, 2, 3].map((item) => <Skeleton className="h-16" key={item} />)}</div> : filteredSales.length === 0 ? <EmptyState title="No recent sales" description="Saved sales will appear here." /> : <div className="mt-4">{filteredSales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.customer_name} subtitle={`${sale.invoice_no} · ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(sale.created_at))}`} value={<><MoneyText paise={sale.total_paise} />{badgeFor(sale.payment_status)}</>} />)}</div>}</section>
-  </main>;
+  return (
+    <main className="mx-auto max-w-[960px] px-5 py-8 sm:px-8 sm:py-12">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div><p className="text-sm text-muted">{displayDate(new Date())}</p><h1 className="mt-1 font-display text-3xl font-bold">{activeShop?.name ?? "Billing workspace"}</h1></div>
+        {shops.length > 1 ? <Select label="Change shop" controlSize="sm" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}
+      </header>
+      {!activeShop ? <EmptyState title="No shop available" description={user.role === "admin" ? "Add or activate a shop in Settings to start billing." : "Ask an admin to assign you an active shop."} /> : <>
+        <Button className="mt-8 w-full" variant="primary" type="button" icon={<ArrowRight className="size-5" />} onClick={() => navigate("/sale/new")}>New sale</Button>
+        <section className="mt-8 grid gap-3 sm:grid-cols-2" aria-busy={loading}>
+          <div className="rounded-token border border-rule bg-surface p-4">
+            <p className="text-[13px] text-muted">Today</p>
+            {loading ? <Skeleton className="mt-2 h-9" /> : <p className="mt-2 font-display text-3xl font-bold">{error ? "—" : <MoneyText paise={billedToday} />}</p>}
+            <p className="mt-1 text-sm text-muted">Billed today at {activeShop.name} · IST</p>
+          </div>
+          <a className="rounded-token border border-rule bg-surface p-4" href="#dues">
+            <p className="text-[13px] text-muted">Dues</p>
+            {loading ? <Skeleton className="mt-2 h-9" /> : <p className="mt-2 font-display text-3xl font-bold">{error ? "—" : <MoneyText paise={totalDue} />}</p>}
+            <p className="mt-1 text-sm text-muted">{loading || error ? "Outstanding balances" : `${dues.length} customer${dues.length === 1 ? "" : "s"} with a balance`}</p>
+          </a>
+        </section>
+        <div className="mt-4 flex gap-6 text-sm"><Link className="underline" to="/sales">View all sales</Link><Link className="underline" to="/reports">Reports</Link></div>
+        {error ? <section className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3" type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</Button></section> : null}
+        <section className="mt-10">
+          <h2 className="font-display text-xl font-bold">Recent sales</h2>
+          <p className="mt-1 text-sm text-muted">The latest eight sales at {activeShop.name}.</p>
+          <div className="mt-4"><SearchField label="Search recent sales" placeholder="Invoice, customer or phone" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+          {loading ? <div className="mt-4 space-y-1">{[1, 2, 3].map((item) => <Skeleton className="h-16" key={item} />)}</div> : !error && (filteredSales.length === 0 ? <EmptyState title={query ? "No matching recent sales" : "No recent sales"} description={query ? "Try a different search or open all sales." : "Saved sales will appear here."} /> : <div className="mt-4">{filteredSales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.customer_name} subtitle={`${sale.invoice_no} · ${displayDate(new Date(sale.created_at))}`} value={<><MoneyText paise={sale.total_paise} /><Badge variant={sale.payment_status === "Paid" ? "paid" : sale.payment_status === "Due" ? "due" : "cancelled"}>{sale.payment_status}</Badge></>} />)}</div>)}
+        </section>
+        <section className="mt-10 scroll-mt-6" id="dues">
+          <h2 className="font-display text-xl font-bold">Dues</h2>
+          <p className="mt-1 text-sm text-muted">Outstanding balances at {activeShop.name}.</p>
+          {loading ? <Skeleton className="mt-4 h-16" /> : !error && (dues.length === 0 ? <EmptyState title="No balances due" description="Outstanding customer balances will appear here." /> : <div className="mt-4">{dues.map((due) => <ListRow key={due.customer_id} href={`/customers/${due.customer_id}`} title={due.customer_name} subtitle={`${due.customer_phone} · ${due.sale_count} sale${due.sale_count === 1 ? "" : "s"}`} value={<MoneyText paise={due.due_paise} />} />)}</div>)}
+        </section>
+      </>}
+    </main>
+  );
 }
