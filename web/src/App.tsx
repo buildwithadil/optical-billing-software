@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { ChartNoAxesColumn, ChevronDown, House, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Settings, UserRound, Users, WalletCards } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { AdminCheckPage } from "./pages/AdminCheckPage";
@@ -117,6 +117,11 @@ function UserMenu({ name, role, isBusy, onSignOut, onChangePassword, compact = f
 
 const SIDEBAR_KEY = "optical-pos-sidebar-expanded";
 
+function guardSettingsNavigation(event: MouseEvent<HTMLAnchorElement>, to: string): void {
+  const allowed = window.dispatchEvent(new CustomEvent("optical-pos:settings-navigation", { cancelable: true, detail: { to } }));
+  if (!allowed) event.preventDefault();
+}
+
 function initialSidebarExpanded(): boolean {
   try {
     const saved = window.localStorage.getItem(SIDEBAR_KEY);
@@ -169,12 +174,12 @@ const navItems = [
           {sidebarExpanded ? <div className="min-w-0 px-2"><p className="truncate font-display text-xl font-bold">{theme.appName}</p><p className="mt-1 text-xs text-muted">Billing for optical shops</p></div> : <span className="grid size-10 place-items-center bg-fg text-sm font-bold text-bg" aria-label={theme.appName}>{theme.appName.slice(0, 1).toUpperCase()}</span>}
           <Button className={sidebarExpanded ? "shrink-0" : "mt-1"} variant="ghost" size="icon" type="button" aria-label={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"} title={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"} onClick={toggleSidebar}>{sidebarExpanded ? <PanelLeftClose className="size-5" /> : <PanelLeftOpen className="size-5" />}</Button>
         </div>
-        <nav className="mt-8 space-y-1" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} aria-label={label} title={!sidebarExpanded ? label : undefined} className={({ isActive }) => `flex min-h-12 items-center ${sidebarExpanded ? "gap-3 px-3" : "justify-center px-0"} rounded-token text-sm font-semibold ${isActive ? "bg-fg text-bg" : "text-muted hover:bg-surface hover:text-fg"}`}><Icon className="size-5" strokeWidth={1.8} />{sidebarExpanded ? label : null}</NavLink>)}</nav>
+         <nav className="mt-8 space-y-1" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} onClick={(event) => guardSettingsNavigation(event, to)} aria-label={label} title={!sidebarExpanded ? label : undefined} className={({ isActive }) => `flex min-h-12 items-center ${sidebarExpanded ? "gap-3 px-3" : "justify-center px-0"} rounded-token text-sm font-semibold ${isActive ? "bg-fg text-bg" : "text-muted hover:bg-surface hover:text-fg"}`}><Icon className="size-5" strokeWidth={1.8} />{sidebarExpanded ? label : null}</NavLink>)}</nav>
         <div className="mt-auto border-t border-rule pt-4"><UserMenu compact={!sidebarExpanded} name={user?.name ?? "User"} role={user?.role ?? ""} isBusy={isBusy} onSignOut={() => void signOut()} onChangePassword={() => setPasswordSheetOpen(true)} />{sidebarExpanded ? <p className="mt-5 px-2 text-xs text-muted">Powered by buildwithadil</p> : null}</div>
       </aside>
       <header className={`border-b border-rule bg-bg transition-[padding] duration-150 ease-out motion-reduce:transition-none ${sidebarExpanded ? "md:pl-60" : "md:pl-16"}`}><div className="mx-auto flex min-h-16 max-w-[1100px] items-center justify-between gap-4 px-4 sm:px-6 md:px-8"><p className="font-display text-lg font-bold md:hidden">{pageTitle}</p><div className="ml-auto flex items-center gap-3">{!online ? <span className="offline-status" aria-live="polite">Offline</span> : null}{shops.length > 1 ? <Select aria-label="Change shop" unwrapped controlSize="sm" className="max-w-44" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}<div className="md:hidden"><UserMenu compact name={user?.name ?? "User"} role={user?.role ?? ""} isBusy={isBusy} onSignOut={() => void signOut()} onChangePassword={() => setPasswordSheetOpen(true)} /></div></div></div></header>
       <main className={`pb-[calc(5rem+env(safe-area-inset-bottom))] transition-[padding] duration-150 ease-out motion-reduce:transition-none md:pb-0 ${sidebarExpanded ? "md:pl-60" : "md:pl-16"}`}><Outlet /></main>
-      <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-5" : "grid-cols-4"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] md:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "bg-fg text-bg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
+       <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-5" : "grid-cols-4"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] md:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} onClick={(event) => guardSettingsNavigation(event, to)} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "bg-fg text-bg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
       <ChangePasswordSheet open={passwordSheetOpen} onClose={() => setPasswordSheetOpen(false)} />
     </div>
   );
