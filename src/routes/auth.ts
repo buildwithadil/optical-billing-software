@@ -364,7 +364,7 @@ const me: Handler<Env> = async (req, res) => {
           `SELECT id, name, address, city, state, state_code, phone, gstin, tax_inclusive, upi_vpa, upi_payee_name
            FROM shops
            WHERE active = 1
-           ORDER BY name COLLATE NOCASE`
+           ORDER BY name COLLATE NOCASE LIMIT 200`
         )
         .all<ShopRow>()
     : await req.env.DB
@@ -373,7 +373,7 @@ const me: Handler<Env> = async (req, res) => {
            FROM shops AS s
            INNER JOIN user_shops AS us ON us.shop_id = s.id
            WHERE us.user_id = ? AND s.active = 1
-           ORDER BY s.name COLLATE NOCASE`
+            ORDER BY s.name COLLATE NOCASE LIMIT 200`
         )
         .bind(user.id)
         .all<ShopRow>();

@@ -67,6 +67,8 @@ try {
   await record("last-active-shop invariant under two concurrent archives", async () => {
     const responses = await Promise.allSettled([a, b].map((shop) => api("PATCH", "/api/shops", { id: shop.id, active: false })));
     const remaining = (await api("GET", "/api/shops")).shops.filter((shop) => shop.active).length;
+    assert.equal(responses.filter((response) => response.status === "fulfilled").length, 1, "Both concurrent archive requests were accepted");
+    assert.equal(responses.filter((response) => response.status === "rejected" && response.reason?.status === 409).length, 1, "The losing archive did not return LAST_ACTIVE_SHOP");
     assert.ok(remaining >= 1, `${responses.filter((response) => response.status === "fulfilled").length} archives accepted; ${remaining} active shops remain`);
   });
 } finally {
