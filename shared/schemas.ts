@@ -65,7 +65,8 @@ export const themeSchema = z.object({
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
-  logoDataUrl: z.string().nullable()
+  logoDataUrl: z.string().nullable(),
+  showInvoiceBranding: z.boolean().default(false)
 });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>;
@@ -79,13 +80,14 @@ export type SetupStatus = z.infer<typeof setupStatusSchema>;
 export type Theme = z.infer<typeof themeSchema>;
 
 export const defaultTheme: Theme = {
-  appName: "Optical POS",
+  appName: "<NAME>",
   accent: "#2563eb",
   accentContrast: "#ffffff",
   radius: "soft",
   font: "system",
   defaultMode: "auto",
-  logoDataUrl: null
+  logoDataUrl: null,
+  showInvoiceBranding: false
 };
 
 const nullableText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -106,7 +108,8 @@ export const themeUpdateSchema = z.object({
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
-  logoDataUrl: imageDataUrlSchema.nullable()
+  logoDataUrl: imageDataUrlSchema.nullable(),
+  showInvoiceBranding: z.boolean().default(false)
 });
 
 export const generalSettingsSchema = z.object({
