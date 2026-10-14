@@ -1,6 +1,6 @@
 import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
-import { ChartNoAxesColumn, House, LogOut, Settings, Users, WalletCards } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { ChartNoAxesColumn, ChevronDown, House, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Settings, UserRound, Users, WalletCards } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { AdminCheckPage } from "./pages/AdminCheckPage";
 import { CustomerDetailPage } from "./pages/CustomerDetailPage";
@@ -10,7 +10,7 @@ import { HomePage } from "./pages/HomePage";
 import { LoadingPage } from "./pages/LoadingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SetupPage } from "./pages/SetupPage";
-import { SettingsPage } from "./pages/SettingsPage";
+import { SettingsWorkspacePage } from "./pages/SettingsWorkspacePage";
 import { SaleWizardPage } from "./pages/SaleWizardPage";
 import { SaleDetailPage } from "./pages/SaleDetailPage";
 import { SalesPage } from "./pages/SalesPage";
@@ -20,7 +20,8 @@ import { BackupPage } from "./pages/BackupPage";
 import { InvoicePage } from "./pages/InvoicePage";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
 import { PwaStatus } from "./components/PwaStatus";
-import { Button, Select } from "./components/ui";
+import { ApiError, jsonRequest } from "./lib/api";
+import { BottomSheet, Button, Input, Select } from "./components/ui";
 
 function AuthErrorPage() {
   const { error, retry } = useAuth();
@@ -67,12 +68,71 @@ function AdminRoute() {
   return user?.role === "admin" ? <Outlet /> : <ForbiddenPage />;
 }
 
+function ChangePasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await jsonRequest("/api/auth/change-password", "POST", { current_password: currentPassword, new_password: newPassword });
+      setCurrentPassword("");
+      setNewPassword("");
+      onClose();
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Unable to change password");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <BottomSheet open={open} title="Change password" onClose={onClose}>
+    <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+      <Input label="Current password or PIN" type="password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+      <Input label="New password or PIN" type="password" required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+      {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
+      <Button className="w-full" variant="primary" type="submit" loading={busy}>Save password</Button>
+    </form>
+  </BottomSheet>;
+}
+
+function UserMenu({ name, role, isBusy, onSignOut, onChangePassword, compact = false }: { name: string; role: string; isBusy: boolean; onSignOut: () => void; onChangePassword: () => void; compact?: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <div className="relative">
+    <button className={compact ? "grid size-11 place-items-center text-fg hover:bg-surface" : "flex min-h-12 w-full items-center gap-3 px-2 text-left hover:bg-surface"} type="button" aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((value) => !value)}>
+      <span className="grid size-9 shrink-0 place-items-center bg-fg text-sm font-semibold text-bg">{name.slice(0, 1).toUpperCase()}</span>
+      {!compact ? <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{name}</span><span className="block text-xs capitalize text-muted">{role}</span></span> : null}
+      {!compact ? <ChevronDown className={`size-4 shrink-0 text-muted transition-transform duration-150 ${open ? "rotate-180" : ""}`} /> : <UserRound className="sr-only" />}
+    </button>
+    {open ? <div className={`absolute z-50 min-w-44 border border-rule bg-bg p-1 ${compact ? "right-0 top-12" : "bottom-12 left-0"}`} role="menu">
+      <button className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm hover:bg-surface" type="button" role="menuitem" onClick={() => { setOpen(false); onChangePassword(); }}><KeyRound className="size-4" />Change password</button>
+      <button className="flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm text-danger hover:bg-surface" type="button" role="menuitem" disabled={isBusy} onClick={onSignOut}><LogOut className="size-4" />{isBusy ? "Signing out" : "Sign out"}</button>
+    </div> : null}
+  </div>;
+}
+
+const SIDEBAR_KEY = "optical-pos-sidebar-expanded";
+
+function initialSidebarExpanded(): boolean {
+  try {
+    const saved = window.localStorage.getItem(SIDEBAR_KEY);
+    if (saved !== null) return saved === "1";
+  } catch { /* Use the responsive default when storage is unavailable. */ }
+  return typeof window === "undefined" || window.innerWidth >= 1280;
+}
+
 function AppShell() {
   const { theme } = useTheme();
   const { user, shops, activeShopId, setActiveShopId, isBusy, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  const [passwordSheetOpen, setPasswordSheetOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(initialSidebarExpanded);
   useEffect(() => {
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
@@ -86,24 +146,36 @@ function AppShell() {
     navigate("/login", { replace: true });
   }
 
-  const navItems = [
+  function toggleSidebar() {
+    setSidebarExpanded((expanded) => {
+      const next = !expanded;
+      try { window.localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0"); } catch { /* The toggle still works for this session. */ }
+      return next;
+    });
+  }
+
+const navItems = [
     { to: "/", label: "Home", icon: House },
     { to: "/sales", label: "Sales", icon: ChartNoAxesColumn },
     { to: "/customers", label: "Customers", icon: Users },
     { to: "/reports", label: "Reports", icon: WalletCards },
     ...(user?.role === "admin" ? [{ to: "/settings", label: "Settings", icon: Settings }] : [])
-  ];
+];
   const pageTitle = location.pathname.startsWith("/sales/") ? "Sale detail" : location.pathname.startsWith("/customers/") ? "Customer" : navItems.find((item) => item.to === location.pathname)?.label ?? theme.appName;
   return (
     <div className="min-h-screen bg-bg text-fg">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-rule bg-bg px-5 py-6 lg:flex lg:flex-col">
-        <div className="px-3"><p className="font-display text-xl font-bold">{theme.appName}</p><p className="mt-1 text-sm text-muted">{user?.name}</p></div>
-        <nav className="mt-10 space-y-1" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-12 items-center gap-3 rounded-token px-3 text-sm font-semibold ${isActive ? "bg-fg text-bg" : "text-muted hover:bg-surface hover:text-fg"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
-        <div className="mt-auto border-t border-rule pt-4"><p className="px-3 text-sm font-medium">{user?.name}</p><Button className="mt-2 w-full justify-start px-3" variant="ghost" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-5" />{isBusy ? "Signing out" : "Sign out"}</Button></div>
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden border-r border-rule bg-bg px-2 py-4 transition-[width] duration-150 ease-out motion-reduce:transition-none md:flex md:flex-col ${sidebarExpanded ? "w-60" : "w-16"}`}>
+        <div className={`flex items-start ${sidebarExpanded ? "justify-between gap-2 px-1" : "justify-center"}`}>
+          {sidebarExpanded ? <div className="min-w-0 px-2"><p className="truncate font-display text-xl font-bold">{theme.appName}</p><p className="mt-1 text-xs text-muted">Billing for optical shops</p></div> : <span className="grid size-10 place-items-center bg-fg text-sm font-bold text-bg" aria-label={theme.appName}>{theme.appName.slice(0, 1).toUpperCase()}</span>}
+          <Button className={sidebarExpanded ? "shrink-0" : "mt-1"} variant="ghost" size="icon" type="button" aria-label={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"} title={sidebarExpanded ? "Collapse sidebar" : "Expand sidebar"} onClick={toggleSidebar}>{sidebarExpanded ? <PanelLeftClose className="size-5" /> : <PanelLeftOpen className="size-5" />}</Button>
+        </div>
+        <nav className="mt-8 space-y-1" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} aria-label={label} title={!sidebarExpanded ? label : undefined} className={({ isActive }) => `flex min-h-12 items-center ${sidebarExpanded ? "gap-3 px-3" : "justify-center px-0"} rounded-token text-sm font-semibold ${isActive ? "bg-fg text-bg" : "text-muted hover:bg-surface hover:text-fg"}`}><Icon className="size-5" strokeWidth={1.8} />{sidebarExpanded ? label : null}</NavLink>)}</nav>
+        <div className="mt-auto border-t border-rule pt-4"><UserMenu compact={!sidebarExpanded} name={user?.name ?? "User"} role={user?.role ?? ""} isBusy={isBusy} onSignOut={() => void signOut()} onChangePassword={() => setPasswordSheetOpen(true)} />{sidebarExpanded ? <p className="mt-5 px-2 text-xs text-muted">Powered by buildwithadil</p> : null}</div>
       </aside>
-      <header className="border-b border-rule bg-bg lg:pl-64"><div className="mx-auto flex min-h-16 max-w-[1100px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8"><p className="font-display text-lg font-bold lg:hidden">{pageTitle}</p><div className="ml-auto flex items-center gap-3">{!online ? <span className="offline-status" aria-live="polite">Offline</span> : null}{shops.length > 1 ? <Select aria-label="Change shop" unwrapped controlSize="sm" className="max-w-44" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}<Button className="lg:hidden" variant="ghost" size="icon" aria-label="Profile" type="button" disabled={isBusy} onClick={() => void signOut()}><LogOut className="size-4" /></Button></div></div></header>
-      <main className="pb-[calc(5rem+env(safe-area-inset-bottom))] lg:pl-64 lg:pb-0"><Outlet /></main>
-      <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-5" : "grid-cols-4"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] lg:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "bg-fg text-bg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
+      <header className={`border-b border-rule bg-bg transition-[padding] duration-150 ease-out motion-reduce:transition-none ${sidebarExpanded ? "md:pl-60" : "md:pl-16"}`}><div className="mx-auto flex min-h-16 max-w-[1100px] items-center justify-between gap-4 px-4 sm:px-6 md:px-8"><p className="font-display text-lg font-bold md:hidden">{pageTitle}</p><div className="ml-auto flex items-center gap-3">{!online ? <span className="offline-status" aria-live="polite">Offline</span> : null}{shops.length > 1 ? <Select aria-label="Change shop" unwrapped controlSize="sm" className="max-w-44" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}<div className="md:hidden"><UserMenu compact name={user?.name ?? "User"} role={user?.role ?? ""} isBusy={isBusy} onSignOut={() => void signOut()} onChangePassword={() => setPasswordSheetOpen(true)} /></div></div></div></header>
+      <main className={`pb-[calc(5rem+env(safe-area-inset-bottom))] transition-[padding] duration-150 ease-out motion-reduce:transition-none md:pb-0 ${sidebarExpanded ? "md:pl-60" : "md:pl-16"}`}><Outlet /></main>
+      <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-5" : "grid-cols-4"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] md:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "bg-fg text-bg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
+      <ChangePasswordSheet open={passwordSheetOpen} onClose={() => setPasswordSheetOpen(false)} />
     </div>
   );
 }
@@ -120,7 +192,12 @@ function AppRoutes() {
           <Route index element={<HomePage />} />
           <Route element={<AdminRoute />}>
             <Route path="admin-check" element={<AdminCheckPage />} />
-            <Route path="settings" element={<SettingsPage />} />
+            <Route path="settings" element={<SettingsWorkspacePage />} />
+            <Route path="settings/shops" element={<SettingsWorkspacePage />} />
+            <Route path="settings/users" element={<SettingsWorkspacePage />} />
+            <Route path="settings/categories" element={<SettingsWorkspacePage />} />
+            <Route path="settings/branding" element={<SettingsWorkspacePage />} />
+            <Route path="settings/data-audit" element={<SettingsWorkspacePage />} />
             <Route path="settings/backup" element={<BackupPage />} />
           </Route>
           <Route path="customers" element={<CustomersPage />} />

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prescriptionInputSchema } from "./rx";
-import { hasAccessibleAccent, hasThemeAccentContrast } from "./theme";
+import { hasAccessibleAccent, hasThemeAccentContrast, isDangerHue } from "./theme";
 import { MAX_GST_RATE_BP, MAX_MONEY_PAISE, MAX_QUANTITY, MAX_SALE_ITEMS, MAX_UNIT_PRICE_PAISE } from "./money";
 
 export { prescriptionInputSchema } from "./rx";
@@ -65,7 +65,8 @@ export const themeSchema = z.object({
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
-  logoDataUrl: z.string().nullable()
+  logoDataUrl: z.string().nullable(),
+  showInvoiceBranding: z.boolean().default(false)
 });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>;
@@ -79,13 +80,14 @@ export type SetupStatus = z.infer<typeof setupStatusSchema>;
 export type Theme = z.infer<typeof themeSchema>;
 
 export const defaultTheme: Theme = {
-  appName: "Optical POS",
+  appName: "<NAME>",
   accent: "#2563eb",
   accentContrast: "#ffffff",
   radius: "soft",
   font: "system",
   defaultMode: "auto",
-  logoDataUrl: null
+  logoDataUrl: null,
+  showInvoiceBranding: false
 };
 
 const nullableText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -102,11 +104,14 @@ export const imageDataUrlSchema = z
 
 export const themeUpdateSchema = z.object({
   appName: z.string().trim().min(1).max(120),
-  accent: hexColorSchema.refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode"),
+  accent: hexColorSchema
+    .refine((accent) => !isDangerHue(accent), "Red is reserved for warnings. Pick another color.")
+    .refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode"),
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
-  logoDataUrl: imageDataUrlSchema.nullable()
+  logoDataUrl: imageDataUrlSchema.nullable(),
+  showInvoiceBranding: z.boolean().default(false)
 });
 
 export const generalSettingsSchema = z.object({
@@ -421,7 +426,7 @@ export const auditEntrySchema = z.object({
   meta_json: z.string().nullable(),
   at: z.string()
 });
-export const auditResponseSchema = z.object({ audit: z.array(auditEntrySchema) });
+export const auditResponseSchema = z.object({ audit: z.array(auditEntrySchema), next_cursor: z.string().nullable().optional() });
 export type Category = z.infer<typeof categorySchema>;
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
 export type Customer = z.infer<typeof customerSchema>;

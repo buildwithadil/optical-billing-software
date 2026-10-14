@@ -20,7 +20,7 @@ export function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-bg px-5 py-10 text-text">
+    <main className="flex min-h-screen flex-col items-center justify-center bg-bg px-5 py-10 text-text">
       <section className="w-full max-w-md rounded-token border border-rule bg-surface p-7 sm:p-10">
         <div className="mb-8">
           <p className="text-sm text-muted">{theme.appName}</p>
@@ -59,6 +59,7 @@ export function LoginPage() {
           <Button className="w-full" type="submit" variant="primary" loading={isBusy}>Sign in</Button>
         </form>
       </section>
+      <p className="mt-8 text-xs text-muted">Powered by buildwithadil</p>
     </main>
   );
 }
