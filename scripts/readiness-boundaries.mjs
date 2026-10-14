@@ -38,12 +38,12 @@ await record("desktop GST and UPI fields visible without accordion", async () =>
   assert.equal(await page.getByLabel("UPI ID").isVisible(), true);
 });
 await record("unsaved shop edits guarded on settings navigation", async () => {
-  let prompted = false;
-  page.on("dialog", async (dialog) => { prompted = true; await dialog.dismiss(); });
   await page.getByLabel("Shop name", { exact: true }).fill("Unsaved test name");
   await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Users", exact: true }).click();
   await page.waitForTimeout(250);
-  assert.equal(prompted || page.url().endsWith("/settings/shops"), true, "Navigation discarded draft without a prompt");
+  assert.equal(page.url().endsWith("/settings/shops"), true, "Navigation discarded draft without a prompt");
+  await page.getByRole("heading", { name: "Discard changes?" }).waitFor();
+  await page.getByRole("button", { name: "Keep editing", exact: true }).click();
 });
 await page.locator("aside button[aria-haspopup='menu']").click();
 await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
