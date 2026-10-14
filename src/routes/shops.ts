@@ -142,6 +142,16 @@ export function shopPatchStatement(env: Env, id: string, patch: ReturnType<typeo
   return env.DB.prepare(`UPDATE shops SET ${assignments.join(", ")} WHERE id = ?`).bind(...update.values, updatedAt, id);
 }
 
+export function shopDeletionConflict({ sales, active, activeShopCount }: { sales: number; active: boolean; activeShopCount: number }): "SHOP_HAS_SALES" | "LAST_ACTIVE_SHOP" | null {
+  if (sales > 0) return "SHOP_HAS_SALES";
+  if (active && activeShopCount <= 1) return "LAST_ACTIVE_SHOP";
+  return null;
+}
+
+export function shopArchiveConflict({ active, activeShopCount }: { active: boolean; activeShopCount: number }): "LAST_ACTIVE_SHOP" | null {
+  return active && activeShopCount <= 1 ? "LAST_ACTIVE_SHOP" : null;
+}
+
 const listShops: Handler<Env> = async (req, res) => {
   const user = getAuthenticatedUser(req);
   if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
@@ -225,16 +235,23 @@ const patchShop: Handler<Env> = async (req, res) => {
   if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
 
   const input = mergeShopPatch(existing, parsed);
+  if (parsed.active === false && existing.active === 1) {
+    const count = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM shops WHERE active = 1").first<{ count: number }>();
+    if (shopArchiveConflict({ active: true, activeShopCount: Number(count?.count ?? 0) })) {
+      throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: "LAST_ACTIVE_SHOP" });
+    }
+  }
   const at = new Date().toISOString();
+  const activeChanged = parsed.active !== undefined && parsed.active !== (existing.active === 1);
   await req.env.DB.batch([
     shopPatchStatement(req.env, parsed.id, parsed, at),
     auditStatement(req.env, {
       userId: user.id,
       shopId: parsed.id,
-      action: "shop.update",
+       action: activeChanged ? (parsed.active ? "shop.unarchive" : "shop.archive") : "shop.update",
       entity: "shops",
       entityId: parsed.id,
-       metadata: { name: input.name, invoicePrefix: input.invoice_prefix, gstEnabled: Boolean(input.gstin?.trim()) },
+        metadata: { name: input.name, invoicePrefix: input.invoice_prefix, gstEnabled: Boolean(input.gstin?.trim()), ...(activeChanged ? { previousActive: existing.active === 1, active: Boolean(parsed.active) } : {}) },
       at
     })
   ]);
@@ -249,10 +266,42 @@ const patchShop: Handler<Env> = async (req, res) => {
   res.json(row ? adminShop(row) : { id: parsed.id });
 };
 
+const deleteShop: Handler<Env> = async (req, res) => {
+  const user = getAuthenticatedUser(req);
+  if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
+  const id = req.params.id;
+  const existing = await req.env.DB.prepare("SELECT id, name, active FROM shops WHERE id = ?").bind(id).first<{ id: string; name: string; active: number }>();
+  if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
+
+  const sales = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM sales WHERE shop_id = ?").bind(id).first<{ count: number }>();
+  const activeCount = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM shops WHERE active = 1").first<{ count: number }>();
+  const conflict = shopDeletionConflict({ sales: Number(sales?.count ?? 0), active: existing.active === 1, activeShopCount: Number(activeCount?.count ?? 0) });
+  if (conflict === "SHOP_HAS_SALES") throw new BlazeError(409, "This shop has invoices. Archive it instead.", { code: conflict });
+  if (conflict === "LAST_ACTIVE_SHOP") throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: conflict });
+
+  const at = new Date().toISOString();
+  await req.env.DB.batch([
+    req.env.DB.prepare("DELETE FROM audit_log WHERE shop_id = ?").bind(id),
+    req.env.DB.prepare("DELETE FROM user_shops WHERE shop_id = ?").bind(id),
+    req.env.DB.prepare("DELETE FROM invoice_counters WHERE shop_id = ?").bind(id),
+    req.env.DB.prepare("DELETE FROM shops WHERE id = ?").bind(id),
+    auditStatement(req.env, {
+      userId: user.id,
+      action: "shop.delete",
+      entity: "shops",
+      entityId: id,
+      metadata: { id, name: existing.name, deleted: true },
+      at
+    })
+  ]);
+  res.json({ ok: true });
+};
+
 export function shopsRouter(): Router<Env> {
   const router = new Router<Env>();
   router.get("/", requireAuth, listShops);
   router.post("/", requireAuth, requireRole("admin"), createShop);
   router.patch("/", requireAuth, requireRole("admin"), patchShop);
+  router.delete("/:id", requireAuth, requireRole("admin"), deleteShop);
   return router;
 }

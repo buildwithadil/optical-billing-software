@@ -10,7 +10,7 @@ import { HomePage } from "./pages/HomePage";
 import { LoadingPage } from "./pages/LoadingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SetupPage } from "./pages/SetupPage";
-import { SettingsPage } from "./pages/SettingsPage";
+import { SettingsWorkspacePage } from "./pages/SettingsWorkspacePage";
 import { SaleWizardPage } from "./pages/SaleWizardPage";
 import { SaleDetailPage } from "./pages/SaleDetailPage";
 import { SalesPage } from "./pages/SalesPage";
@@ -192,12 +192,12 @@ function AppRoutes() {
           <Route index element={<HomePage />} />
           <Route element={<AdminRoute />}>
             <Route path="admin-check" element={<AdminCheckPage />} />
-            <Route path="settings" element={<SettingsPage />} />
-            <Route path="settings/shops" element={<SettingsPage />} />
-            <Route path="settings/users" element={<SettingsPage />} />
-            <Route path="settings/categories" element={<SettingsPage />} />
-            <Route path="settings/branding" element={<SettingsPage />} />
-            <Route path="settings/data-audit" element={<SettingsPage />} />
+            <Route path="settings" element={<SettingsWorkspacePage />} />
+            <Route path="settings/shops" element={<SettingsWorkspacePage />} />
+            <Route path="settings/users" element={<SettingsWorkspacePage />} />
+            <Route path="settings/categories" element={<SettingsWorkspacePage />} />
+            <Route path="settings/branding" element={<SettingsWorkspacePage />} />
+            <Route path="settings/data-audit" element={<SettingsWorkspacePage />} />
             <Route path="settings/backup" element={<BackupPage />} />
           </Route>
           <Route path="customers" element={<CustomersPage />} />

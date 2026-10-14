@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { shopPatchUpdate } from "./shops";
+import { requireRole } from "../middleware/auth";
+import { shopDeletionConflict, shopPatchUpdate } from "./shops";
 import { shopPatchSchema } from "../../shared/schemas";
 
 describe("shop PATCH updates", () => {
@@ -14,5 +15,25 @@ describe("shop PATCH updates", () => {
       fields: ["email", "tax_inclusive", "active"],
       values: [null, 0, 0]
     });
+  });
+});
+
+describe("shop deletion guards", () => {
+  test("allows a zero-sales shop when another active shop remains", () => {
+    expect(shopDeletionConflict({ sales: 0, active: true, activeShopCount: 2 })).toBeNull();
+  });
+
+  test("rejects deletion when the shop has sales", () => {
+    expect(shopDeletionConflict({ sales: 1, active: false, activeShopCount: 1 })).toBe("SHOP_HAS_SALES");
+  });
+
+  test("rejects deleting the last active shop", () => {
+    expect(shopDeletionConflict({ sales: 0, active: true, activeShopCount: 1 })).toBe("LAST_ACTIVE_SHOP");
+  });
+
+  test("shopkeepers receive a 403 for the admin role guard", () => {
+    const handler = requireRole("admin");
+    const request = { user: { id: "user", username: "keeper", name: "Keeper", role: "shopkeeper" } };
+    expect(() => handler(request as never, {} as never, (() => undefined) as never)).toThrow(/Forbidden/u);
   });
 });

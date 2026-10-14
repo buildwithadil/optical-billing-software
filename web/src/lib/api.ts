@@ -28,6 +28,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
   if (["POST", "PUT", "PATCH", "DELETE"].includes((init.method ?? "GET").toUpperCase())) {
     headers.set("X-Requested-With", "XMLHttpRequest");
+    if (init.method?.toUpperCase() === "DELETE" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   }
 
   const response = await fetch(path, {
@@ -68,4 +69,8 @@ export function jsonRequest<T>(path: string, method: "POST" | "PUT" | "PATCH", b
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body)
   });
+}
+
+export function deleteRequest<T>(path: string): Promise<T> {
+  return apiRequest<T>(path, { method: "DELETE" });
 }
