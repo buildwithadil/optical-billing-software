@@ -281,7 +281,8 @@ const deleteShop: Handler<Env> = async (req, res) => {
 
   const at = new Date().toISOString();
   await req.env.DB.batch([
-    req.env.DB.prepare("DELETE FROM audit_log WHERE shop_id = ?").bind(id),
+    // Keep administrative history; the nullable reference cannot point at the deleted shop.
+    req.env.DB.prepare("UPDATE audit_log SET shop_id = NULL WHERE shop_id = ?").bind(id),
     req.env.DB.prepare("DELETE FROM user_shops WHERE shop_id = ?").bind(id),
     req.env.DB.prepare("DELETE FROM invoice_counters WHERE shop_id = ?").bind(id),
     req.env.DB.prepare("DELETE FROM shops WHERE id = ?").bind(id),
