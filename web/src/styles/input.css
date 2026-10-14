@@ -121,7 +121,6 @@
   .offline-status::before { width: 7px; height: 7px; border-radius: 50%; background: rgb(var(--danger)); content: ""; }
   @media (min-width: 641px) { .page-container { padding-inline: 24px; } }
   @media (min-width: 1024px) { .page-container { padding-inline: 32px; } }
-  @media (max-width: 640px) { .no-mobile-tabs { padding-bottom: 0 !important; } }
   * { box-shadow: none !important; background-image: none !important; }
   @keyframes skeleton-pulse { 0%, 100% { opacity: .48; } 50% { opacity: .78; } }
 }
