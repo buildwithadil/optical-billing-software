@@ -21,6 +21,16 @@ async function login(username, password) {
 await login(fixture.username, fixture.password);
 await page.goto(`${base}/invoice/${fixture.plainSale.id}`);
 await page.locator(".invoice-page").waitFor({ state: "visible" });
+await record("same-user offline invoice uses its scoped cache", async () => {
+  await page.context().setOffline(true);
+  try {
+    await page.goto(`${base}/invoice/${fixture.plainSale.id}`);
+    await page.locator(".invoice-page").waitFor({ state: "visible" });
+    assert.ok((await page.locator("body").innerText()).includes(fixture.plainSale.invoice_no));
+  } finally {
+    await page.context().setOffline(false);
+  }
+});
 await page.goto(`${base}/settings/shops`);
 await record("desktop GST and UPI fields visible without accordion", async () => {
   await page.getByRole("button", { name: fixture.gst.name, exact: true }).click();
