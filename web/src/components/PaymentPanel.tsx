@@ -128,7 +128,7 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
   }
 
   const canConfirm = confirmedPayment || (validAmount && (zeroAdvance || (amountPaise! > 0 && (method === "cash" || (upiLink && qrReady === upiLink)))));
-  const label = confirmedPayment ? "Retry" : zeroAdvance ? "Save as unpaid" : method === "upi" ? "Payment received" : confirmLabel;
+  const label = confirmedPayment ? "Retry" : zeroAdvance ? (error ? "Retry" : "Save as unpaid") : method === "upi" ? "Payment received" : confirmLabel;
   return <form id={formId} className="mt-6 space-y-5" onSubmit={(event) => { event.preventDefault(); void confirm(); }}>
     <fieldset disabled={locked} className="space-y-5 disabled:opacity-70">
       {!fixedAmount ? <SegmentedControl label="Payment amount" value={draft.mode} options={[{ value: "full", label: "Full" }, { value: "advance", label: "Advance" }]} onChange={(mode) => update({ mode, amountText: mode === "full" ? paiseToRupees(totalPaise) : "" })} /> : null}
