@@ -38,7 +38,7 @@ for (const width of [360, 768, 1280]) {
   await overflow(page, `${width}: home overflow`);
   await record(`${width}: switcher`, async () => {
     await page.getByLabel("Change shop").selectOption(fixture.plain.id);
-    assert.equal(await page.evaluate(() => localStorage.getItem("optical-pos-active-shop")), fixture.plain.id);
+    assert.equal(await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith("optical-pos-active-shop:"))?.[1] ?? null), fixture.plain.id);
     await page.getByLabel("Change shop").selectOption(fixture.gst.id);
   });
   await record(`${width}: Lens sale, prescription, QR, balance`, async () => {
