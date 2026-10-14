@@ -275,33 +275,38 @@ const deleteShop: Handler<Env> = async (req, res) => {
   if (Number(sales?.count ?? 0) > 0) throw new BlazeError(409, "This shop has invoices. Archive it instead.", { code: "SHOP_HAS_SALES" });
 
   const at = new Date().toISOString();
-  const deleted = await req.env.DB.prepare(
-    `DELETE FROM shops
-     WHERE id = ?
-       AND NOT EXISTS (SELECT 1 FROM sales WHERE shop_id = ?)
-       AND (active = 0 OR (SELECT COUNT(*) FROM shops WHERE active = 1) > 1)`
-  ).bind(id, id).run();
-  if ((deleted.meta.changes ?? 0) !== 1) {
+  const eligibleShop = `EXISTS (
+    SELECT 1 FROM shops AS target
+    WHERE target.id = ?
+      AND NOT EXISTS (SELECT 1 FROM sales WHERE shop_id = target.id)
+      AND (target.active = 0 OR (SELECT COUNT(*) FROM shops WHERE active = 1) > 1)
+  )`;
+  const results = await req.env.DB.batch([
+    req.env.DB.prepare(`UPDATE audit_log SET shop_id = NULL WHERE shop_id = ? AND ${eligibleShop}`).bind(id, id),
+    req.env.DB.prepare(`DELETE FROM user_shops WHERE shop_id = ? AND ${eligibleShop}`).bind(id, id),
+    req.env.DB.prepare(`DELETE FROM invoice_counters WHERE shop_id = ? AND ${eligibleShop}`).bind(id, id),
+    req.env.DB.prepare(
+      `DELETE FROM shops
+       WHERE id = ?
+         AND NOT EXISTS (SELECT 1 FROM sales WHERE shop_id = ?)
+         AND (active = 0 OR (SELECT COUNT(*) FROM shops WHERE active = 1) > 1)`
+    ).bind(id, id)
+  ]);
+  if ((results[3]?.meta.changes ?? 0) !== 1) {
     const salesAfter = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM sales WHERE shop_id = ?").bind(id).first<{ count: number }>();
     if (Number(salesAfter?.count ?? 0) > 0) throw new BlazeError(409, "This shop has invoices. Archive it instead.", { code: "SHOP_HAS_SALES" });
     const activeCount = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM shops WHERE active = 1").first<{ count: number }>();
     if (existing.active === 1 && Number(activeCount?.count ?? 0) <= 1) throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: "LAST_ACTIVE_SHOP" });
     throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
   }
-  await req.env.DB.batch([
-    // Keep administrative history; the nullable reference cannot point at the deleted shop.
-    req.env.DB.prepare("UPDATE audit_log SET shop_id = NULL WHERE shop_id = ?").bind(id),
-    req.env.DB.prepare("DELETE FROM user_shops WHERE shop_id = ?").bind(id),
-    req.env.DB.prepare("DELETE FROM invoice_counters WHERE shop_id = ?").bind(id),
-    auditStatement(req.env, {
-      userId: user.id,
-      action: "shop.delete",
-      entity: "shops",
-      entityId: id,
-      metadata: { id, name: existing.name, deleted: true },
-      at
-    })
-  ]);
+  await auditStatement(req.env, {
+    userId: user.id,
+    action: "shop.delete",
+    entity: "shops",
+    entityId: id,
+    metadata: { id, name: existing.name, deleted: true },
+    at
+  }).run();
   res.json({ ok: true });
 };
 
