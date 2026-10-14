@@ -128,19 +128,68 @@ export interface SaleResponse {
   prescription: PrescriptionSnapshot | null;
 }
 
-export const saleCacheKey = (id: string): string => `optical-pos-sale:${id}`;
+const SALE_CACHE_PREFIX = "optical-pos-sale-v2:";
+const DRAFT_CACHE_PREFIX = "optical-pos-sale-draft-v2:";
+const PAYMENT_CACHE_PREFIX = "optical-pos-payment-v2:";
+const LEGACY_PRIVATE_CACHE_PREFIXES = [
+  "optical-pos-sale:",
+  "optical-pos-sale-draft",
+  "optical-pos-sale-payment:",
+  "optical-pos-balance-payment:"
+];
 
-export function cacheSale(sale: SaleResponse): void {
-  try { window.localStorage.setItem(saleCacheKey(sale.id), JSON.stringify(sale)); } catch { /* Offline cache is best effort. */ }
+const encoded = (value: string): string => encodeURIComponent(value);
+
+export const saleCacheKey = (userId: string, shopId: string, id: string): string =>
+  `${SALE_CACHE_PREFIX}${encoded(userId)}:${encoded(shopId)}:${encoded(id)}`;
+
+export const saleDraftCacheKey = (userId: string, shopId: string): string =>
+  `${DRAFT_CACHE_PREFIX}${encoded(userId)}:${encoded(shopId)}`;
+
+export const paymentCacheKey = (kind: "sale" | "balance", userId: string, shopId: string, saleId: string): string =>
+  `${PAYMENT_CACHE_PREFIX}${kind}:${encoded(userId)}:${encoded(shopId)}:${encoded(saleId)}`;
+
+export const gstRateCacheKey = (userId: string, shopId: string): string =>
+  `optical-pos-gst-rate-v2:${encoded(userId)}:${encoded(shopId)}`;
+
+export function cacheSale(userId: string, sale: SaleResponse): void {
+  try { window.localStorage.setItem(saleCacheKey(userId, sale.shop_id, sale.id), JSON.stringify(sale)); } catch { /* Offline cache is best effort. */ }
 }
 
-export function readCachedSale(id: string): SaleResponse | null {
+function isCachedSale(value: unknown, id: string): value is SaleResponse {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<SaleResponse>;
+  return typeof candidate.id === "string" && candidate.id === id && typeof candidate.shop_id === "string" && typeof candidate.invoice_no === "string";
+}
+
+export function readCachedSale(userId: string, id: string): SaleResponse | null {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(saleCacheKey(id)) ?? "null");
-    if (typeof parsed !== "object" || parsed === null) return null;
-    const candidate = parsed as Partial<SaleResponse>;
-    return typeof candidate.id === "string" && candidate.id === id && typeof candidate.invoice_no === "string"
-      ? candidate as SaleResponse
-      : null;
-  } catch { return null; }
+    const prefix = `${SALE_CACHE_PREFIX}${encoded(userId)}:`;
+    for (const key of Object.keys(window.localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+      if (isCachedSale(parsed, id)) return parsed;
+    }
+  } catch { /* Offline cache is best effort. */ }
+  return null;
+}
+
+export function deleteCachedSale(userId: string, id: string): void {
+  try {
+    const prefix = `${SALE_CACHE_PREFIX}${encoded(userId)}:`;
+    for (const key of Object.keys(window.localStorage)) {
+      if (!key.startsWith(prefix)) continue;
+      const parsed: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
+      if (isCachedSale(parsed, id)) window.localStorage.removeItem(key);
+    }
+  } catch { /* Cache cleanup is best effort. */ }
+}
+
+export function clearPrivateCaches(): void {
+  try {
+    const prefixes = [SALE_CACHE_PREFIX, DRAFT_CACHE_PREFIX, PAYMENT_CACHE_PREFIX, "optical-pos-gst-rate-v2:", "optical-pos-active-shop:", ...LEGACY_PRIVATE_CACHE_PREFIXES];
+    for (const key of Object.keys(window.localStorage)) {
+      if (prefixes.some((prefix) => key.startsWith(prefix))) window.localStorage.removeItem(key);
+    }
+  } catch { /* Cache cleanup is best effort. */ }
 }

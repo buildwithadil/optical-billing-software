@@ -58,6 +58,10 @@ export const authMeResponseSchema = z.object({
   shops: z.array(publicShopSchema)
 });
 
+export const authSessionResponseSchema = z.object({
+  user: publicUserSchema.nullable()
+});
+
 export const themeSchema = z.object({
   appName: z.string().min(1),
   accent: z.string(),
@@ -71,6 +75,7 @@ export const themeSchema = z.object({
 
 export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>;
 export type AuthMeResponse = z.infer<typeof authMeResponseSchema>;
+export type AuthSessionResponse = z.infer<typeof authSessionResponseSchema>;
 export type LoginInput = z.infer<typeof loginInputSchema>;
 export type LoginResponse = z.infer<typeof loginResponseSchema>;
 export type PublicShop = z.infer<typeof publicShopSchema>;

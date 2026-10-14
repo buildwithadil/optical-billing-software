@@ -11,6 +11,7 @@ import { parseJson, jsonMeta } from "../lib/http";
 import { passwordPolicyError } from "../lib/password-policy";
 import {
   getAuthenticatedUser,
+  loadRequestSession,
   publicUser,
   readCookie,
   SESSION_COOKIE_NAME,
@@ -363,7 +364,7 @@ const me: Handler<Env> = async (req, res) => {
           `SELECT id, name, address, city, state, state_code, phone, gstin, tax_inclusive, upi_vpa, upi_payee_name
            FROM shops
            WHERE active = 1
-           ORDER BY name COLLATE NOCASE`
+           ORDER BY name COLLATE NOCASE LIMIT 200`
         )
         .all<ShopRow>()
     : await req.env.DB
@@ -372,7 +373,7 @@ const me: Handler<Env> = async (req, res) => {
            FROM shops AS s
            INNER JOIN user_shops AS us ON us.shop_id = s.id
            WHERE us.user_id = ? AND s.active = 1
-           ORDER BY s.name COLLATE NOCASE`
+            ORDER BY s.name COLLATE NOCASE LIMIT 200`
         )
         .bind(user.id)
         .all<ShopRow>();
@@ -381,6 +382,11 @@ const me: Handler<Env> = async (req, res) => {
     user: publicUser(user),
     shops: rows.results.map(shopResponse)
   });
+};
+
+const session: Handler<Env> = async (req, res) => {
+  const current = await loadRequestSession(req, res);
+  res.json({ user: current ? publicUser(current.user) : null });
 };
 
 const changePassword: Handler<Env> = async (req, res) => {
@@ -442,6 +448,7 @@ export function authRouter(): Router<Env> {
   router.post("/setup", setup);
   router.post("/login", login);
   router.post("/logout", logout);
+  router.get("/session", session);
   router.get("/me", requireAuth, me);
   router.post("/change-password", requireAuth, changePassword);
   router.get("/admin-check", requireAuth, requireRole("admin"), adminCheck);

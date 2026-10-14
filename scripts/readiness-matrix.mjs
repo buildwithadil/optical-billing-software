@@ -6,6 +6,7 @@ export async function permissionMatrix({ clients, gst, plain, user, customer, sa
   const routes = [
     ["GET", "/api/health", undefined, [200, 200, 200]],
     ["GET", "/api/auth/setup", undefined, [200, 200, 200]],
+    ["GET", "/api/auth/session", undefined, [200, 200, 200]],
     ["POST", "/api/auth/setup", {}, [404, 404, 404]],
     ["POST", "/api/auth/login", {}, [422, 422, 422]],
     ["GET", "/api/auth/me", undefined, [401, 200, 200]],

@@ -32,7 +32,7 @@ const listCategories: Handler<Env> = async (req, res) => {
   const query = parseQuery(req, categoryListQuerySchema);
   const includeInactive = actor.role === "admin" && query.include_inactive === "1";
   const rows = await req.env.DB
-    .prepare(`SELECT id, name, sort_order, active FROM categories${includeInactive ? "" : " WHERE active = 1"} ORDER BY sort_order, name COLLATE NOCASE LIMIT 100`)
+    .prepare(`SELECT id, name, sort_order, active FROM categories${includeInactive ? "" : " WHERE active = 1"} ORDER BY sort_order, name COLLATE NOCASE LIMIT 200`)
     .all<CategoryRow>();
   res.json({ categories: rows.results.map(categoryResponse) });
 };

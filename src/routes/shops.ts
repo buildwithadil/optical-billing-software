@@ -135,11 +135,14 @@ export function shopPatchUpdate(patch: ReturnType<typeof shopPatchSchema.parse>)
   return { fields, values };
 }
 
-export function shopPatchStatement(env: Env, id: string, patch: ReturnType<typeof shopPatchSchema.parse>, updatedAt: string) {
+export function shopPatchStatement(env: Env, id: string, patch: ReturnType<typeof shopPatchSchema.parse>, updatedAt: string, protectLastActive = false) {
   const update = shopPatchUpdate(patch);
   const assignments = update.fields.map((column) => `${column} = ?`);
   assignments.push("updated_at = ?");
-  return env.DB.prepare(`UPDATE shops SET ${assignments.join(", ")} WHERE id = ?`).bind(...update.values, updatedAt, id);
+  const guard = protectLastActive && patch.active === false
+    ? " AND (active = 0 OR (SELECT COUNT(*) FROM shops WHERE active = 1) > 1)"
+    : "";
+  return env.DB.prepare(`UPDATE shops SET ${assignments.join(", ")} WHERE id = ?${guard}`).bind(...update.values, updatedAt, id);
 }
 
 export function shopDeletionConflict({ sales, active, activeShopCount }: { sales: number; active: boolean; activeShopCount: number }): "SHOP_HAS_SALES" | "LAST_ACTIVE_SHOP" | null {
@@ -162,7 +165,7 @@ const listShops: Handler<Env> = async (req, res) => {
                 gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
                 logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
                 paper_size, active, created_at, updated_at
-         FROM shops ORDER BY name COLLATE NOCASE LIMIT 100`
+         FROM shops ORDER BY name COLLATE NOCASE LIMIT 200`
       ).all<ShopRow>()
     : await req.env.DB
         .prepare(
@@ -173,7 +176,7 @@ const listShops: Handler<Env> = async (req, res) => {
            FROM shops AS s
            INNER JOIN user_shops AS us ON us.shop_id = s.id
            WHERE us.user_id = ? AND s.active = 1
-           ORDER BY s.name COLLATE NOCASE LIMIT 100`
+            ORDER BY s.name COLLATE NOCASE LIMIT 200`
         )
         .bind(user.id)
         .all<ShopRow>();
@@ -235,26 +238,21 @@ const patchShop: Handler<Env> = async (req, res) => {
   if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
 
   const input = mergeShopPatch(existing, parsed);
-  if (parsed.active === false && existing.active === 1) {
-    const count = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM shops WHERE active = 1").first<{ count: number }>();
-    if (shopArchiveConflict({ active: true, activeShopCount: Number(count?.count ?? 0) })) {
-      throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: "LAST_ACTIVE_SHOP" });
-    }
-  }
   const at = new Date().toISOString();
   const activeChanged = parsed.active !== undefined && parsed.active !== (existing.active === 1);
-  await req.env.DB.batch([
-    shopPatchStatement(req.env, parsed.id, parsed, at),
-    auditStatement(req.env, {
-      userId: user.id,
-      shopId: parsed.id,
-       action: activeChanged ? (parsed.active ? "shop.unarchive" : "shop.archive") : "shop.update",
-      entity: "shops",
-      entityId: parsed.id,
-        metadata: { name: input.name, invoicePrefix: input.invoice_prefix, gstEnabled: Boolean(input.gstin?.trim()), ...(activeChanged ? { previousActive: existing.active === 1, active: Boolean(parsed.active) } : {}) },
-      at
-    })
-  ]);
+  const updated = await shopPatchStatement(req.env, parsed.id, parsed, at, activeChanged && parsed.active === false).run();
+  if ((updated.meta.changes ?? 0) !== 1) {
+    throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: "LAST_ACTIVE_SHOP" });
+  }
+  await auditStatement(req.env, {
+    userId: user.id,
+    shopId: parsed.id,
+    action: activeChanged ? (parsed.active ? "shop.unarchive" : "shop.archive") : "shop.update",
+    entity: "shops",
+    entityId: parsed.id,
+    metadata: { name: input.name, invoicePrefix: input.invoice_prefix, gstEnabled: Boolean(input.gstin?.trim()), ...(activeChanged ? { previousActive: existing.active === 1, active: Boolean(parsed.active) } : {}) },
+    at
+  }).run();
 
   const row = await req.env.DB.prepare(
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
@@ -274,27 +272,41 @@ const deleteShop: Handler<Env> = async (req, res) => {
   if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
 
   const sales = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM sales WHERE shop_id = ?").bind(id).first<{ count: number }>();
-  const activeCount = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM shops WHERE active = 1").first<{ count: number }>();
-  const conflict = shopDeletionConflict({ sales: Number(sales?.count ?? 0), active: existing.active === 1, activeShopCount: Number(activeCount?.count ?? 0) });
-  if (conflict === "SHOP_HAS_SALES") throw new BlazeError(409, "This shop has invoices. Archive it instead.", { code: conflict });
-  if (conflict === "LAST_ACTIVE_SHOP") throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: conflict });
+  if (Number(sales?.count ?? 0) > 0) throw new BlazeError(409, "This shop has invoices. Archive it instead.", { code: "SHOP_HAS_SALES" });
 
   const at = new Date().toISOString();
-  await req.env.DB.batch([
-    // Keep administrative history; the nullable reference cannot point at the deleted shop.
-    req.env.DB.prepare("UPDATE audit_log SET shop_id = NULL WHERE shop_id = ?").bind(id),
-    req.env.DB.prepare("DELETE FROM user_shops WHERE shop_id = ?").bind(id),
-    req.env.DB.prepare("DELETE FROM invoice_counters WHERE shop_id = ?").bind(id),
-    req.env.DB.prepare("DELETE FROM shops WHERE id = ?").bind(id),
-    auditStatement(req.env, {
-      userId: user.id,
-      action: "shop.delete",
-      entity: "shops",
-      entityId: id,
-      metadata: { id, name: existing.name, deleted: true },
-      at
-    })
+  const eligibleShop = `EXISTS (
+    SELECT 1 FROM shops AS target
+    WHERE target.id = ?
+      AND NOT EXISTS (SELECT 1 FROM sales WHERE shop_id = target.id)
+      AND (target.active = 0 OR (SELECT COUNT(*) FROM shops WHERE active = 1) > 1)
+  )`;
+  const results = await req.env.DB.batch([
+    req.env.DB.prepare(`UPDATE audit_log SET shop_id = NULL WHERE shop_id = ? AND ${eligibleShop}`).bind(id, id),
+    req.env.DB.prepare(`DELETE FROM user_shops WHERE shop_id = ? AND ${eligibleShop}`).bind(id, id),
+    req.env.DB.prepare(`DELETE FROM invoice_counters WHERE shop_id = ? AND ${eligibleShop}`).bind(id, id),
+    req.env.DB.prepare(
+      `DELETE FROM shops
+       WHERE id = ?
+         AND NOT EXISTS (SELECT 1 FROM sales WHERE shop_id = ?)
+         AND (active = 0 OR (SELECT COUNT(*) FROM shops WHERE active = 1) > 1)`
+    ).bind(id, id)
   ]);
+  if ((results[3]?.meta.changes ?? 0) !== 1) {
+    const salesAfter = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM sales WHERE shop_id = ?").bind(id).first<{ count: number }>();
+    if (Number(salesAfter?.count ?? 0) > 0) throw new BlazeError(409, "This shop has invoices. Archive it instead.", { code: "SHOP_HAS_SALES" });
+    const activeCount = await req.env.DB.prepare("SELECT COUNT(*) AS count FROM shops WHERE active = 1").first<{ count: number }>();
+    if (existing.active === 1 && Number(activeCount?.count ?? 0) <= 1) throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: "LAST_ACTIVE_SHOP" });
+    throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
+  }
+  await auditStatement(req.env, {
+    userId: user.id,
+    action: "shop.delete",
+    entity: "shops",
+    entityId: id,
+    metadata: { id, name: existing.name, deleted: true },
+    at
+  }).run();
   res.json({ ok: true });
 };
 

@@ -8,7 +8,7 @@ import { CustomerPicker } from "../components/CustomerPicker";
 import { PaymentPanel, type PaymentPayload, type PaymentSubmissionResult } from "../components/PaymentPanel";
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
-import { cacheSale, type SaleResponse } from "../lib/sales";
+import { cacheSale, gstRateCacheKey, paymentCacheKey, saleDraftCacheKey, type SaleResponse } from "../lib/sales";
 import type { PrescriptionInput } from "../../../shared/rx";
 import { BottomBar, BottomSheet, Button, EmptyState, Input, Page, SegmentedControl, Textarea } from "../components/ui";
 
@@ -53,8 +53,6 @@ interface ItemEditorState {
   moreOpen: boolean;
 }
 
-const DRAFT_KEY = "optical-pos-sale-draft";
-const GST_RATE_KEY = "optical-pos-last-gst-rate";
 const stepLabels: Array<{ id: WizardStep; label: string }> = [
   { id: "customer", label: "Customer" },
   { id: "items", label: "Items" },
@@ -114,9 +112,9 @@ function restoreSaleDraft(value: unknown): SaleDraft | null {
   };
 }
 
-function readDraft(shops: PublicShop[], activeShopId: string): RestoredDraft | null {
+function readDraft(userId: string, shops: PublicShop[], activeShopId: string): RestoredDraft | null {
   try {
-    const raw = window.localStorage.getItem(DRAFT_KEY);
+    const raw = window.localStorage.getItem(saleDraftCacheKey(userId, activeShopId));
     if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     const stored = typeof parsed === "object" && parsed !== null && "draft" in parsed
@@ -150,9 +148,9 @@ function percentToBasisPoints(value: string, maxPercent = 100): number | null {
   return Number.isSafeInteger(result) && result >= 0 && result <= maxPercent * 100 ? result : null;
 }
 
-function readLastGstRate(): string {
+function readLastGstRate(userId: string, shopId: string): string {
   try {
-    const value = window.localStorage.getItem(GST_RATE_KEY) ?? "0";
+    const value = window.localStorage.getItem(gstRateCacheKey(userId, shopId)) ?? "0";
     return percentToBasisPoints(value, 50) === null ? "0" : value;
   } catch { return "0"; }
 }
@@ -186,16 +184,16 @@ export function SaleWizardPage() {
   }, []);
 
   useEffect(() => {
-    if (shops.length === 0 || draft || !activeShopId) return;
-    const restored = readDraft(shops, activeShopId);
+    if (shops.length === 0 || draft || !activeShopId || !user) return;
+    const restored = readDraft(user.id, shops, activeShopId);
     setDraft(restored?.draft ?? newDraft(activeShopId));
     if (restored) setStep(restored.step);
-  }, [shops, activeShopId, draft]);
+  }, [shops, activeShopId, draft, user]);
 
   useEffect(() => {
-    if (!draft) return;
-    try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ draft, step })); } catch { /* Best effort draft persistence. */ }
-  }, [draft, step]);
+    if (!draft || !user) return;
+    try { window.localStorage.setItem(saleDraftCacheKey(user.id, draft.shop_id), JSON.stringify({ draft, step })); } catch { /* Best effort draft persistence. */ }
+  }, [draft, step, user]);
 
   useEffect(() => {
     const markOnline = () => setOnline(true);
@@ -278,7 +276,7 @@ export function SaleWizardPage() {
   }
 
   async function saveSale(firstPayment: PaymentPayload | null = null): Promise<PaymentSubmissionResult> {
-    if (!draft || !draft.customer || !selectedShop || !totals) return "rejected";
+    if (!draft || !draft.customer || !selectedShop || !totals || !user) return "rejected";
     setLastPayment(firstPayment);
     setSaving(true);
     setError(null);
@@ -302,8 +300,8 @@ export function SaleWizardPage() {
         notes: draft.notes || null,
         first_payment: firstPayment
       });
-      cacheSale(response);
-      window.localStorage.removeItem(DRAFT_KEY);
+      cacheSale(user.id, response);
+      window.localStorage.removeItem(saleDraftCacheKey(user.id, draft.shop_id));
       navigate(`/invoice/${response.id}`, { replace: true });
       return "saved";
     } catch (caught) {
@@ -316,7 +314,7 @@ export function SaleWizardPage() {
     }
   }
 
-  if (loading || !draft || !selectedShop) {
+  if (loading || !draft || !selectedShop || !user) {
     return <main className="flex min-h-screen items-center justify-center bg-bg px-5 text-sm text-muted">{shops.length === 0 && !loading ? "No shop is assigned to this account." : "Preparing sale"}</main>;
   }
   const visibleIndex = stepLabels.findIndex((item) => item.id === step);
@@ -340,9 +338,9 @@ export function SaleWizardPage() {
       <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
          <div className="mt-2" aria-label={`Step ${visibleIndex + 1} of 4`}><div className="flex items-center justify-between text-sm text-muted"><span>Step {visibleIndex + 1} of 4</span><span>{stepLabels[visibleIndex]?.label}</span></div><div className="mt-3 h-px bg-rule"><div className="h-px bg-fg transition-[width]" style={{ width: `${((visibleIndex + 1) / 4) * 100}%` }} /></div></div>
          {step === "customer" ? <section className="mt-8 border border-rule bg-surface p-6"><h1 className="font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
-        {step === "items" ? <ItemsStep categories={categories} shop={selectedShop} items={draft.items} onAdd={(item) => updateDraft((current) => ({ ...current, items: [...current.items, item] }))} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => { setError(null); setStep("prescription"); }} /> : null}
+         {step === "items" ? <ItemsStep categories={categories} shop={selectedShop} userId={user.id} items={draft.items} onAdd={(item) => updateDraft((current) => ({ ...current, items: [...current.items, item] }))} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => { setError(null); setStep("prescription"); }} /> : null}
          {step === "prescription" ? <section className="mt-8 border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="font-display text-2xl font-bold tracking-tight">Prescription</h1></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button>{!requiresPrescription ? <Button variant="ghost" type="button" onClick={() => setStep("payment")}>Skip</Button> : null}</div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
-         {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} shop={selectedShop} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={`optical-pos-sale-payment:${draft.id}`} isAdmin={user?.role === "admin"} busy={saving} error={error} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}
+          {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} shop={selectedShop} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={paymentCacheKey("sale", user.id, selectedShop.id, draft.id)} isAdmin={user.role === "admin"} busy={saving} error={error} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}
       </div>
        {error && step !== "prescription" ? <div className="fixed bottom-24 left-1/2 z-30 flex w-[calc(100%-2.5rem)] max-w-4xl -translate-x-1/2 items-center justify-between gap-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert"><span>{error}</span>{error === "No connection — your sale is safe on this device" && step !== "payment" ? <Button className="shrink-0" variant="danger" type="button" disabled={saving} onClick={() => void saveSale(lastPayment)}>Retry</Button> : null}</div> : null}
         {step !== "payment" ? <BottomBar label="Total" value={totals ? formatINR(totals.total_paise) : "—"} action={<div className="flex flex-col items-end gap-1">{continueReason ? <span className="text-right text-[11px] text-muted">{continueReason}</span> : null}<div className="flex gap-2"><Button variant="secondary" type="button" disabled={visibleIndex === 0 || saving} onClick={() => setStep(stepLabels[Math.max(0, visibleIndex - 1)].id)}>Back</Button><Button variant="primary" type="button" disabled={saving || Boolean(continueReason)} onClick={next} loading={saving}>Continue</Button></div></div>} /> : null}
@@ -350,23 +348,23 @@ export function SaleWizardPage() {
   );
 }
 
-function blankEditor(categories: Category[], shop: PublicShop): ItemEditorState {
-  return { categoryId: categories[0]?.id ?? "", name: "", lensName: "", priceText: "", qtyText: "1", gstText: shop.gst_applied ? readLastGstRate() : "0", hsn: "", moreOpen: false };
+function blankEditor(categories: Category[], shop: PublicShop, userId: string): ItemEditorState {
+  return { categoryId: categories[0]?.id ?? "", name: "", lensName: "", priceText: "", qtyText: "1", gstText: shop.gst_applied ? readLastGstRate(userId, shop.id) : "0", hsn: "", moreOpen: false };
 }
 
 function editorFromItem(item: SaleItemDraft): ItemEditorState {
   return { categoryId: item.category_id ?? "", name: item.name, lensName: item.lens_name, priceText: paiseToRupees(item.unit_price_paise), qtyText: String(item.qty), gstText: String(item.gst_rate_bp / 100), hsn: item.hsn, moreOpen: Boolean(item.hsn) };
 }
 
-function ItemsStep({ categories, shop, items, onAdd, onUpdate, onRemove, onOpenPrescription }: { categories: Category[]; shop: PublicShop; items: SaleItemDraft[]; onAdd: (item: SaleItemDraft) => void; onUpdate: (id: string, item: SaleItemDraft) => void; onRemove: (id: string) => void; onOpenPrescription: () => void }) {
+function ItemsStep({ categories, shop, userId, items, onAdd, onUpdate, onRemove, onOpenPrescription }: { categories: Category[]; shop: PublicShop; userId: string; items: SaleItemDraft[]; onAdd: (item: SaleItemDraft) => void; onUpdate: (id: string, item: SaleItemDraft) => void; onRemove: (id: string) => void; onOpenPrescription: () => void }) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editor, setEditor] = useState<ItemEditorState>(() => blankEditor(categories, shop));
+  const [editor, setEditor] = useState<ItemEditorState>(() => blankEditor(categories, shop, userId));
   const [editorError, setEditorError] = useState<string | null>(null);
 
   function openEditor(item?: SaleItemDraft) {
     setEditingId(item?.id ?? null);
-    setEditor(item ? editorFromItem(item) : blankEditor(categories, shop));
+    setEditor(item ? editorFromItem(item) : blankEditor(categories, shop, userId));
     setEditorError(null);
     setEditorOpen(true);
   }
@@ -384,7 +382,7 @@ function ItemsStep({ categories, shop, items, onAdd, onUpdate, onRemove, onOpenP
     if (gst === null) { setEditorError("GST must be between 0% and 50%."); return; }
     const next: SaleItemDraft = { id: editingId ?? crypto.randomUUID(), category_id: category.id, category_name: category.name, name, lens_name: editor.lensName.trim(), qty, unit_price_paise: price, gst_rate_bp: gst, hsn: editor.hsn.trim() };
     if (editingId) onUpdate(editingId, next); else onAdd(next);
-    if (shop.gst_applied) { try { window.localStorage.setItem(GST_RATE_KEY, editor.gstText || "0"); } catch { /* Best effort. */ } }
+    if (shop.gst_applied) { try { window.localStorage.setItem(gstRateCacheKey(userId, shop.id), editor.gstText || "0"); } catch { /* Best effort. */ } }
     setEditorOpen(false);
   }
 

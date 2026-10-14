@@ -21,6 +21,16 @@ async function login(username, password) {
 await login(fixture.username, fixture.password);
 await page.goto(`${base}/invoice/${fixture.plainSale.id}`);
 await page.locator(".invoice-page").waitFor({ state: "visible" });
+await record("same-user offline invoice uses its scoped cache", async () => {
+  await page.context().setOffline(true);
+  try {
+    await page.goto(`${base}/invoice/${fixture.plainSale.id}`);
+    await page.locator(".invoice-page").waitFor({ state: "visible" });
+    assert.ok((await page.locator("body").innerText()).includes(fixture.plainSale.invoice_no));
+  } finally {
+    await page.context().setOffline(false);
+  }
+});
 await page.goto(`${base}/settings/shops`);
 await record("desktop GST and UPI fields visible without accordion", async () => {
   await page.getByRole("button", { name: fixture.gst.name, exact: true }).click();
@@ -28,12 +38,12 @@ await record("desktop GST and UPI fields visible without accordion", async () =>
   assert.equal(await page.getByLabel("UPI ID").isVisible(), true);
 });
 await record("unsaved shop edits guarded on settings navigation", async () => {
-  let prompted = false;
-  page.on("dialog", async (dialog) => { prompted = true; await dialog.dismiss(); });
   await page.getByLabel("Shop name", { exact: true }).fill("Unsaved test name");
   await page.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: "Users", exact: true }).click();
   await page.waitForTimeout(250);
-  assert.equal(prompted || page.url().endsWith("/settings/shops"), true, "Navigation discarded draft without a prompt");
+  assert.equal(page.url().endsWith("/settings/shops"), true, "Navigation discarded draft without a prompt");
+  await page.getByRole("heading", { name: "Discard changes?" }).waitFor();
+  await page.getByRole("button", { name: "Keep editing", exact: true }).click();
 });
 await page.locator("aside button[aria-haspopup='menu']").click();
 await page.getByRole("menuitem", { name: "Sign out", exact: true }).click();
@@ -57,6 +67,8 @@ try {
   await record("last-active-shop invariant under two concurrent archives", async () => {
     const responses = await Promise.allSettled([a, b].map((shop) => api("PATCH", "/api/shops", { id: shop.id, active: false })));
     const remaining = (await api("GET", "/api/shops")).shops.filter((shop) => shop.active).length;
+    assert.equal(responses.filter((response) => response.status === "fulfilled").length, 1, "Both concurrent archive requests were accepted");
+    assert.equal(responses.filter((response) => response.status === "rejected" && response.reason?.message?.includes("409 LAST_ACTIVE_SHOP")).length, 1, "The losing archive did not return LAST_ACTIVE_SHOP");
     assert.ok(remaining >= 1, `${responses.filter((response) => response.status === "fulfilled").length} archives accepted; ${remaining} active shops remain`);
   });
 } finally {
