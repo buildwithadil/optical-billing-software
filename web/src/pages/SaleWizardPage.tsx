@@ -276,7 +276,7 @@ export function SaleWizardPage() {
   }
 
   async function saveSale(firstPayment: PaymentPayload | null = null): Promise<PaymentSubmissionResult> {
-    if (!draft || !draft.customer || !selectedShop || !totals) return "rejected";
+    if (!draft || !draft.customer || !selectedShop || !totals || !user) return "rejected";
     setLastPayment(firstPayment);
     setSaving(true);
     setError(null);

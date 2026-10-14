@@ -142,7 +142,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (sessionResult.status === "fulfilled") {
         const session = authSessionResponseSchema.parse(sessionResult.value);
         if (session.user) {
-          const meResult = await Promise.allSettled([apiRequest<unknown>("/api/auth/me")]);
+          const [meResult] = await Promise.allSettled([apiRequest<unknown>("/api/auth/me")]);
           if (meResult.status === "fulfilled") {
             applyAuth(validateMe(meResult.value));
             return;

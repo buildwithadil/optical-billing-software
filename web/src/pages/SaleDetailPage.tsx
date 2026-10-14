@@ -48,19 +48,20 @@ export function SaleDetailPage() {
   const [refundMethod, setRefundMethod] = useState<"cash" | "upi">("cash");
 
   async function refresh() {
-    if (!id) return;
+    if (!id || !user) return;
+    const currentUser = user;
     setLoading(true);
     try {
       const loaded = await apiRequest<SaleResponse>(`/api/sales/${id}`);
-      cacheSale(user.id, loaded);
+      cacheSale(currentUser.id, loaded);
       setSale(loaded);
     } catch (caught) {
       if (caught instanceof ApiError) {
-        if ([401, 403, 404].includes(caught.status)) deleteCachedSale(user.id, id);
+        if ([401, 403, 404].includes(caught.status)) deleteCachedSale(currentUser.id, id);
         setSale(null);
         setError(caught.status === 403 ? "You do not have access to this sale." : caught.status === 404 ? "This sale was not found." : caught.message);
       } else {
-        const cached = readCachedSale(user.id, id);
+        const cached = readCachedSale(currentUser.id, id);
         if (cached) {
           setSale(cached);
           setError("Offline copy · values are from the saved sale snapshot");
@@ -118,7 +119,7 @@ export function SaleDetailPage() {
     } catch (caught) { if (caught instanceof ApiError && [401, 403, 404].includes(caught.status)) { deleteCachedSale(user.id, sale.id); setSale(null); } setError(errorText(caught)); } finally { setBusy(false); }
   }
 
-  if (loading || !sale || !shop) return <main className="mx-auto max-w-3xl px-5 py-12 text-sm text-muted">{error ?? "Loading sale…"}</main>;
+  if (loading || !sale || !shop || !user) return <main className="mx-auto max-w-3xl px-5 py-12 text-sm text-muted">{error ?? "Loading sale…"}</main>;
 
   return <Page width="form" className="py-8 pb-14 sm:py-12">
     <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="ghost" type="button" onClick={() => navigate(-1)}>Back</Button><Button variant="secondary" type="button" onClick={() => navigate(`/invoice/${sale.id}`)}>Print / Save PDF</Button></div>
