@@ -3,7 +3,7 @@ import type { Handler } from "blazefw";
 import { requireAuth, requireRole } from "../middleware/auth";
 import type { Env } from "../types";
 
-type ExportEntity = "customers" | "sales" | "payments" | "prescriptions";
+type ExportEntity = "customers" | "sales" | "payments" | "prescriptions" | "audit";
 type ExportRow = Record<string, unknown>;
 const PAGE_SIZE = 250;
 
@@ -27,6 +27,11 @@ const definitions = {
     headers: ["id", "customer_id", "rx_date", "r_sph", "r_cyl", "r_axis", "r_add", "l_sph", "l_cyl", "l_axis", "l_add", "pd_total", "r_pd", "l_pd", "r_prism", "r_base", "l_prism", "l_base", "r_va", "l_va", "purpose", "doctor_name", "notes", "created_by", "created_at"],
     firstQuery: "SELECT id, customer_id, rx_date, r_sph, r_cyl, r_axis, r_add, l_sph, l_cyl, l_axis, l_add, pd_total, r_pd, l_pd, r_prism, r_base, l_prism, l_base, r_va, l_va, purpose, doctor_name, notes, created_by, created_at FROM prescriptions ORDER BY created_at, id LIMIT ?",
     nextQuery: "SELECT id, customer_id, rx_date, r_sph, r_cyl, r_axis, r_add, l_sph, l_cyl, l_axis, l_add, pd_total, r_pd, l_pd, r_prism, r_base, l_prism, l_base, r_va, l_va, purpose, doctor_name, notes, created_by, created_at FROM prescriptions WHERE (created_at > ? OR (created_at = ? AND id > ?)) ORDER BY created_at, id LIMIT ?"
+  },
+  audit: {
+    headers: ["id", "user_id", "shop_id", "action", "entity", "entity_id", "meta_json", "at"],
+    firstQuery: "SELECT id, user_id, shop_id, action, entity, entity_id, meta_json, at FROM audit_log ORDER BY at, id LIMIT ?",
+    nextQuery: "SELECT id, user_id, shop_id, action, entity, entity_id, meta_json, at FROM audit_log WHERE (at > ? OR (at = ? AND id > ?)) ORDER BY at, id LIMIT ?"
   }
 } satisfies Record<ExportEntity, { headers: string[]; firstQuery: string; nextQuery: string }>;
 
@@ -57,7 +62,7 @@ const exportCsv: Handler<Env> = async (req, res) => {
       for (const row of page.results) await write(`${definition.headers.map((header) => csvCell(row[header])).join(",")}\r\n`);
       if (page.results.length < PAGE_SIZE) break;
       const last = page.results.at(-1);
-      const timeColumn = entity === "payments" ? "received_at" : "created_at";
+       const timeColumn = entity === "payments" ? "received_at" : entity === "audit" ? "at" : "created_at";
       if (!last || typeof last[timeColumn] !== "string" || typeof last.id !== "string") break;
       cursor = { at: last[timeColumn] as string, id: last.id as string };
     }

@@ -424,7 +424,7 @@ export const auditEntrySchema = z.object({
   meta_json: z.string().nullable(),
   at: z.string()
 });
-export const auditResponseSchema = z.object({ audit: z.array(auditEntrySchema) });
+export const auditResponseSchema = z.object({ audit: z.array(auditEntrySchema), next_cursor: z.string().nullable().optional() });
 export type Category = z.infer<typeof categorySchema>;
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
 export type Customer = z.infer<typeof customerSchema>;

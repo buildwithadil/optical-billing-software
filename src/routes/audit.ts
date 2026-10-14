@@ -21,19 +21,27 @@ const listAudit: Handler<Env> = async (req, res) => {
   const user = getAuthenticatedUser(req);
   if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
 
-  const rows = await req.env.DB
-    .prepare(
-      `SELECT a.id, a.user_id, u.name AS user_name, a.shop_id, s.name AS shop_name,
-              a.action, a.entity, a.entity_id, a.meta_json, a.at
-       FROM audit_log AS a
-       LEFT JOIN users AS u ON u.id = a.user_id
-       LEFT JOIN shops AS s ON s.id = a.shop_id
-       ORDER BY a.at DESC
-       LIMIT 100`
-    )
-    .all<AuditRow>();
+  const query = Object.fromEntries(req.query);
+  const limit = Math.min(25, Math.max(1, Number(query.limit ?? 25) || 25));
+  const offset = Math.max(0, Number(query.offset ?? 0) || 0);
+  const where = ["1 = 1"];
+  const values: string[] = [];
+  if (query.from) { where.push("a.at >= ?"); values.push(`${query.from}T00:00:00.000Z`); }
+  if (query.to) { where.push("a.at <= ?"); values.push(`${query.to}T23:59:59.999Z`); }
+  if (query.action) { where.push("a.action LIKE ?"); values.push(`%${query.action}%`); }
+  if (query.user) { where.push("a.user_id = ?"); values.push(query.user); }
+  const rows = await req.env.DB.prepare(
+    `SELECT a.id, a.user_id, u.name AS user_name, a.shop_id, s.name AS shop_name,
+            a.action, a.entity, a.entity_id, a.meta_json, a.at
+     FROM audit_log AS a
+     LEFT JOIN users AS u ON u.id = a.user_id
+     LEFT JOIN shops AS s ON s.id = a.shop_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY a.at DESC
+     LIMIT ? OFFSET ?`
+  ).bind(...values, limit, offset).all<AuditRow>();
 
-  res.json({ audit: rows.results });
+  res.json({ audit: rows.results, next_cursor: rows.results.length === limit ? String(offset + limit) : null });
 };
 
 export function auditRouter(): Router<Env> {

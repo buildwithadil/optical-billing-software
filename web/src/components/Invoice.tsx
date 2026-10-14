@@ -3,6 +3,7 @@ import { formatINR } from "../../../shared/money";
 import { formatAxis, formatRxValue } from "../../../shared/rx";
 import { bestContrastText } from "../../../shared/theme";
 import type { SaleResponse } from "../lib/sales";
+import { useTheme } from "../theme/ThemeProvider";
 import { Button } from "./ui";
 
 interface InvoiceProps {
@@ -69,6 +70,7 @@ function Section({ title, children, className = "" }: { title?: string; children
 }
 
 export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
+  const { theme } = useTheme();
   const shop = sale.shop_snapshot;
   const gst = sale.gst_applied;
   const interstate = Boolean(shop.state_code && sale.customer_snapshot.state_code && shop.state_code !== sale.customer_snapshot.state_code);
@@ -160,6 +162,7 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
         <footer className="invoice-footer">
           {shop.invoice_terms ? <p className="invoice-terms">{shop.invoice_terms}</p> : null}
           {shop.invoice_footer ? <p>{shop.invoice_footer}</p> : null}
+          {theme.showInvoiceBranding ? <p>Billing by buildwithadil</p> : null}
           <p className="invoice-thank-you">Thank you</p>
         </footer>
       </article>
