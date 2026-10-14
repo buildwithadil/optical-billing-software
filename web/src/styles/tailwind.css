@@ -772,6 +772,16 @@ button,
   }
 }
 
+@media (min-width: 768px) {
+  .settings-group > summary {
+    display: none;
+  }
+
+  .settings-group > div {
+    display: block;
+  }
+}
+
 * {
   box-shadow: none !important;
   background-image: none !important;

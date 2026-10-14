@@ -49,7 +49,10 @@ function LogoPicker({ value, onChange }: { value: string | null | undefined; onC
 }
 
 function Group({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) {
-  return <details className="border-b border-rule pb-5 open:pb-6 md:block md:border-0 md:pb-0" open={open}><summary className="cursor-pointer list-none py-4 text-xs font-semibold text-muted marker:hidden md:hidden">{title}<ChevronRight className="float-right mt-0.5 size-4" /></summary><div className="space-y-4 pt-2 md:block md:pt-4">{children}</div></details>;
+  const [desktop, setDesktop] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches);
+  const [expanded, setExpanded] = useState(open);
+  useEffect(() => { const media = window.matchMedia("(min-width: 768px)"); const update = () => { setDesktop(media.matches); if (!media.matches) setExpanded(open); }; update(); media.addEventListener("change", update); return () => media.removeEventListener("change", update); }, [open]);
+  return <details className="settings-group border-b border-rule pb-5 open:pb-6 md:block md:border-0 md:pb-0" open={desktop || expanded} onToggle={(event) => { if (!desktop) setExpanded(event.currentTarget.open); }}><summary className="cursor-pointer list-none py-4 text-xs font-semibold text-muted marker:hidden md:hidden">{title}<ChevronRight className="float-right mt-0.5 size-4" /></summary><div className="space-y-4 pt-2 md:block md:pt-4">{children}</div></details>;
 }
 
 function DiscardChangesDialog({ onDiscard, onKeepEditing }: { onDiscard: () => void; onKeepEditing: () => void }) {
