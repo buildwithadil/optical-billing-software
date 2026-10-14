@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   authMeResponseSchema,
+  authSessionResponseSchema,
   loginResponseSchema,
   setupStatusSchema,
   type AuthMeResponse,
@@ -100,9 +101,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setStatus("loading");
       setError(null);
 
-      const [setupResult, meResult] = await Promise.allSettled([
+      const [setupResult, sessionResult] = await Promise.allSettled([
         apiRequest<unknown>("/api/auth/setup"),
-        apiRequest<unknown>("/api/auth/me")
+        apiRequest<unknown>("/api/auth/session")
       ]);
 
       if (cancelled) return;
@@ -115,8 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSetupOpen(false);
       };
 
-      if (meResult.status === "fulfilled") {
-        const me = validateMe(meResult.value);
+      const applyAuth = (me: AuthMeResponse) => {
         const previous = cachedAuth();
         if (previous && previous.user.id !== me.user.id) { clearPrivateCaches(); clearAuthCaches(); }
         saveAuth(me);
@@ -127,11 +127,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         saveShopId(me.user.id, nextShopId);
         setSetupOpen(false);
         setStatus("authenticated");
-        return;
-      }
+      };
 
-      const cached = cachedAuth();
-      if (cached && meResult.reason instanceof TypeError) {
+      const applyCachedAuth = (cached: AuthMeResponse) => {
         setUser(cached.user);
         setShops(cached.shops);
         const nextShopId = assignedShopId(cached.shops, storedShopId(cached.user.id));
@@ -139,6 +137,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         saveShopId(cached.user.id, nextShopId);
         setSetupOpen(false);
         setStatus("authenticated");
+      };
+
+      if (sessionResult.status === "fulfilled") {
+        const session = authSessionResponseSchema.parse(sessionResult.value);
+        if (session.user) {
+          const meResult = await Promise.allSettled([apiRequest<unknown>("/api/auth/me")]);
+          if (meResult.status === "fulfilled") {
+            applyAuth(validateMe(meResult.value));
+            return;
+          }
+          const cached = cachedAuth();
+          if (cached && meResult.reason instanceof TypeError && cached.user.id === session.user.id) {
+            applyCachedAuth(cached);
+            return;
+          }
+        } else {
+          setUnauthenticated();
+          if (setupResult.status === "fulfilled") {
+            const setup = setupStatusSchema.parse(setupResult.value);
+            setSetupOpen(setup.open);
+            setStatus(setup.open ? "setup" : "unauthenticated");
+          } else {
+            setStatus("error");
+            setError(errorMessage(setupResult.reason));
+          }
+          return;
+        }
+      }
+
+      const cached = cachedAuth();
+      if (cached && sessionResult.status === "rejected" && sessionResult.reason instanceof TypeError) {
+        applyCachedAuth(cached);
         return;
       }
 
@@ -151,8 +181,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const isExpectedUnauthenticated =
-        meResult.reason instanceof ApiError && meResult.reason.status === 401;
+      const isExpectedUnauthenticated = sessionResult.status === "rejected" && sessionResult.reason instanceof ApiError && sessionResult.reason.status === 401;
       if (isExpectedUnauthenticated) {
         setStatus("unauthenticated");
       } else {

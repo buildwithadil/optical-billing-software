@@ -11,6 +11,7 @@ import { parseJson, jsonMeta } from "../lib/http";
 import { passwordPolicyError } from "../lib/password-policy";
 import {
   getAuthenticatedUser,
+  loadRequestSession,
   publicUser,
   readCookie,
   SESSION_COOKIE_NAME,
@@ -383,6 +384,11 @@ const me: Handler<Env> = async (req, res) => {
   });
 };
 
+const session: Handler<Env> = async (req, res) => {
+  const current = await loadRequestSession(req, res);
+  res.json({ user: current ? publicUser(current.user) : null });
+};
+
 const changePassword: Handler<Env> = async (req, res) => {
   const user = getAuthenticatedUser(req);
   if (!user) {
@@ -442,6 +448,7 @@ export function authRouter(): Router<Env> {
   router.post("/setup", setup);
   router.post("/login", login);
   router.post("/logout", logout);
+  router.get("/session", session);
   router.get("/me", requireAuth, me);
   router.post("/change-password", requireAuth, changePassword);
   router.get("/admin-check", requireAuth, requireRole("admin"), adminCheck);
