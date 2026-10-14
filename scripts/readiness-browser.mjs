@@ -56,6 +56,7 @@ for (const width of [360, 768, 1280]) {
     await page.getByRole("spinbutton", { name: "Right cylinder", exact: true }).fill("-0.5");
     await page.getByRole("spinbutton", { name: "Right axis", exact: true }).fill("90");
     await overflow(page, `${width}: prescription overflow`);
+    await page.getByRole("button", { name: "Back", exact: true }).waitFor();
     await click(page, "Save prescription");
     await click(page, "Advance"); await page.getByLabel("Amount (₹)").fill("50"); await click(page, "UPI");
     const canvas = page.locator("canvas[aria-label^='UPI QR']"); await canvas.waitFor({ state: "visible" });
@@ -69,6 +70,7 @@ for (const width of [360, 768, 1280]) {
     } else results.push({ name: `${width}: QR payload decoding`, result: "NOT TESTED" });
     await overflow(page, `${width}: payment overflow`);
     const saved = page.waitForResponse((response) => response.url().endsWith("/api/sales") && response.request().method() === "POST");
+    void saved.catch(() => undefined);
     await click(page, "Payment received"); const response = await saved; assert.equal(response.status(), 201);
     const sale = await response.json(); await page.waitForURL(/\/invoice\//);
     await page.emulateMedia({ media: "print" });
@@ -78,6 +80,7 @@ for (const width of [360, 768, 1280]) {
     await page.emulateMedia({ media: "screen" });
     await page.goto(`${base}/sales/${sale.id}`);
     const payment = page.waitForResponse((res) => res.url().endsWith(`/sales/${sale.id}/payments`) && res.request().method() === "POST");
+    void payment.catch(() => undefined);
     await click(page, "Record cash payment"); const paid = await payment; assert.equal(paid.status(), 201); assert.equal((await paid.json()).balance_paise, 0);
     await page.getByText("Paid", { exact: true }).waitFor();
     await overflow(page, `${width}: sale detail overflow`);

@@ -772,12 +772,6 @@ button,
   }
 }
 
-@media (max-width: 640px) {
-  .no-mobile-tabs {
-    padding-bottom: 0 !important;
-  }
-}
-
 * {
   box-shadow: none !important;
   background-image: none !important;
@@ -1395,10 +1389,6 @@ button,
 
 .mb-2 {
   margin-bottom: 0.5rem;
-}
-
-.mb-24 {
-  margin-bottom: 6rem;
 }
 
 .mb-3 {
