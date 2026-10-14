@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { accentForSurface, bestContrastText, contrastRatio, hasAccessibleAccent, hasThemeAccentContrast } from "./theme";
+import { accentForSurface, bestContrastText, contrastRatio, hasAccessibleAccent, hasThemeAccentContrast, isDangerHue } from "./theme";
 
 describe("theme contrast", () => {
   test("chooses a readable foreground for accessible accents", () => {
@@ -21,5 +21,11 @@ describe("theme contrast", () => {
     expect(contrastRatio(light!, "#ffffff")).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(dark!, "#0a0a0b")).toBeGreaterThanOrEqual(4.5);
     expect(hasThemeAccentContrast("#2563eb")).toBe(true);
+  });
+
+  test("reserves hues close to danger red", () => {
+    expect(isDangerHue("#dc2626")).toBe(true);
+    expect(isDangerHue("#f59e0b")).toBe(false);
+    expect(isDangerHue("#0f766e")).toBe(false);
   });
 });

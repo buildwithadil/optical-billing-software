@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prescriptionInputSchema } from "./rx";
-import { hasAccessibleAccent, hasThemeAccentContrast } from "./theme";
+import { hasAccessibleAccent, hasThemeAccentContrast, isDangerHue } from "./theme";
 import { MAX_GST_RATE_BP, MAX_MONEY_PAISE, MAX_QUANTITY, MAX_SALE_ITEMS, MAX_UNIT_PRICE_PAISE } from "./money";
 
 export { prescriptionInputSchema } from "./rx";
@@ -104,7 +104,9 @@ export const imageDataUrlSchema = z
 
 export const themeUpdateSchema = z.object({
   appName: z.string().trim().min(1).max(120),
-  accent: hexColorSchema.refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode"),
+  accent: hexColorSchema
+    .refine((accent) => !isDangerHue(accent), "Red is reserved for warnings. Pick another color.")
+    .refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode"),
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),

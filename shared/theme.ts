@@ -69,6 +69,22 @@ export function hasThemeAccentContrast(accent: string): boolean {
   return bestContrastText(light) !== null && bestContrastText(dark) !== null;
 }
 
+export function isDangerHue(accent: string): boolean {
+  const rgb = hexToRgb(accent);
+  if (!rgb) return false;
+  const [red, green, blue] = rgb;
+  const maximum = Math.max(red, green, blue);
+  const minimum = Math.min(red, green, blue);
+  const chroma = maximum - minimum;
+  if (chroma < 0.12) return false;
+  let hue = 0;
+  if (maximum === red) hue = 60 * (((green - blue) / chroma) % 6);
+  else if (maximum === green) hue = 60 * ((blue - red) / chroma + 2);
+  else hue = 60 * ((red - green) / chroma + 4);
+  if (hue < 0) hue += 360;
+  return hue <= 15 || hue >= 345;
+}
+
 export function hasAccessibleAccent(accent: string): boolean {
   return bestContrastText(accent) !== null;
 }
