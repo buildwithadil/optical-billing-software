@@ -76,12 +76,13 @@ export function SaleDetailPage() {
   const shop = useMemo(() => sale ? snapshotShop(shops.find((candidate) => candidate.id === sale.shop_id) ?? shops[0] ?? snapshotShop({ id: sale.shop_id } as PublicShop, sale), sale) : null, [sale, shops]);
 
   function applySale(next: SaleResponse): void {
+    if (!user) return;
     cacheSale(user.id, next);
     setSale(next);
   }
 
   async function collectBalance(payment: PaymentPayload): Promise<PaymentSubmissionResult> {
-    if (!sale) return "rejected";
+    if (!sale || !user) return "rejected";
     setBusy(true); setError(null);
     try {
       applySale(await jsonRequest<SaleResponse>(`/api/sales/${sale.id}/payments`, "POST", payment));
@@ -90,7 +91,7 @@ export function SaleDetailPage() {
   }
 
   async function cancel() {
-    if (!sale || !cancelReason.trim()) return;
+    if (!sale || !user || !cancelReason.trim()) return;
     setBusy(true); setError(null);
     try {
       applySale(await jsonRequest<SaleResponse>(`/api/sales/${sale.id}/cancel`, "POST", { reason: cancelReason.trim() }));
@@ -100,7 +101,7 @@ export function SaleDetailPage() {
   }
 
   async function refund() {
-    if (!sale) return;
+    if (!sale || !user) return;
     let amountPaise: number;
     try {
       amountPaise = rupeesToPaise(refundAmount);
