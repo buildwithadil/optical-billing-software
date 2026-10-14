@@ -24,7 +24,7 @@ export function SegmentedControl<T extends string>({ label, className = "", vari
             type="button"
             disabled={option.disabled}
             aria-pressed={value === option.value}
-            className={`${variant === "chips" ? "rounded-none border px-3 py-2 text-xs" : variant === "steps" ? "rounded-none border border-rule px-2 py-3 text-center text-xs font-semibold" : variant === "inset" ? "min-h-11 rounded-none text-sm font-medium" : "min-h-10 rounded-none px-3 text-sm font-semibold"} transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40 ${(option.selected ?? value === option.value) ? variant === "inset" ? "bg-surface" : "border-fg bg-fg text-bg" : variant === "steps" ? "bg-surface text-muted" : variant === "chips" ? "border-rule text-fg hover:bg-surface" : "text-muted hover:text-fg"}`}
+            className={`${variant === "chips" ? "rounded-none border px-3 py-2 text-xs" : variant === "steps" ? "rounded-none border border-rule px-2 py-3 text-center text-xs font-semibold" : variant === "inset" ? "min-h-11 rounded-none text-sm font-medium" : "min-h-11 rounded-none px-3 text-sm font-semibold"} transition-colors duration-150 disabled:pointer-events-none disabled:opacity-40 ${(option.selected ?? value === option.value) ? variant === "inset" ? "bg-surface" : "border-fg bg-fg text-bg" : variant === "steps" ? "bg-surface text-muted" : variant === "chips" ? "border-rule text-fg hover:bg-surface" : "text-muted hover:text-fg"}`}
             onClick={() => onChange(option.value)}
           >
             {option.label}
