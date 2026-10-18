@@ -59,7 +59,7 @@ export function LoginPage() {
           <Button className="w-full" type="submit" variant="primary" loading={isBusy}>Sign in</Button>
         </form>
       </section>
-      <p className="mt-8 text-xs text-muted">Powered by buildwithadil</p>
+       <p className="mt-8 text-xs text-muted"><a className="underline-offset-2 hover:text-fg hover:underline" href="https://buildwithadil.github.io/" target="_blank" rel="noopener noreferrer">Powered by buildwithadil</a></p>
     </main>
   );
 }
