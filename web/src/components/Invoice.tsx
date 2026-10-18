@@ -5,6 +5,7 @@ import { formatAxis, formatRxValue } from "../../../shared/rx";
 import { bestContrastText } from "../../../shared/theme";
 import { lensNameForItem, type SaleResponse } from "../lib/sales";
 import { Button } from "./ui";
+import { ShareInvoiceButton } from "./ShareInvoiceButton";
 
 interface InvoiceProps {
   sale: SaleResponse;
@@ -20,16 +21,9 @@ function displayDateTime(value: string): string {
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
 }
 
-function parseDetails(value: string | null): string {
-  if (!value) return "";
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return "";
-    return Object.entries(parsed as Record<string, unknown>)
-      .filter(([key, entry]) => key.toLocaleLowerCase() !== "hsn" && typeof entry === "string" && entry.trim())
-      .map(([key, entry]) => `${key.replaceAll("_", " ")}: ${String(entry)}`)
-      .join(" · ");
-  } catch { return ""; }
+function ItemName({ item }: { item: SaleResponse["items"][number] }) {
+  const secondary = [item.name !== item.category_name ? item.name : null, lensNameForItem(item)].filter(Boolean).join(" · ");
+  return <><strong>{item.category_name}</strong>{secondary ? <span className="invoice-muted block">{secondary}</span> : null}</>;
 }
 
 function addressLine(sale: SaleResponse): string {
@@ -46,23 +40,6 @@ function displayPd(prescription: NonNullable<SaleResponse["prescription"]>): str
   if (prescription.pd_total !== null) return String(prescription.pd_total);
   const monocular = [prescription.r_pd, prescription.l_pd].filter((value): value is number => value !== null).join(" / ");
   return monocular || "—";
-}
-
-function phoneForWhatsApp(phone: string): string {
-  const digits = phone.replace(/\D/gu, "");
-  if (digits.length === 10) return `91${digits}`;
-  return digits;
-}
-
-function whatsappHref(sale: SaleResponse): string {
-  const message = [
-    sale.shop_snapshot.name,
-    `Invoice ${sale.invoice_no}`,
-    `Total ${formatINR(sale.total_paise)}`,
-    `Paid ${formatINR(sale.paid_paise)}`,
-    `Balance ${formatINR(sale.balance_paise)}`
-  ].join("\n");
-  return `https://wa.me/${phoneForWhatsApp(sale.customer_snapshot.phone)}?text=${encodeURIComponent(message)}`;
 }
 
 function Section({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
@@ -91,7 +68,7 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
          <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onBack}>← Back</Button>
         <div className="invoice-control-group">
            <Button className="invoice-control invoice-control-primary" variant="primary" size="sm" type="button" onClick={() => window.print()}>Print / Save PDF</Button>
-          <a className="invoice-control invoice-control-secondary" href={whatsappHref(sale)} target="_blank" rel="noreferrer">WhatsApp</a>
+           <ShareInvoiceButton sale={sale} className="invoice-control invoice-control-secondary" />
            <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onNewSale}>New sale</Button>
         </div>
       </div>
@@ -100,7 +77,7 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
        <p className="text-sm text-muted">{shop.name}</p>
          <h1 className="mt-1 font-display text-2xl font-bold">{sale.invoice_no}</h1>
          <p className="mt-2 text-sm text-muted">Billed by: {sale.shop_snapshot.billed_by ?? "Unknown"}</p>
-         <div className="mt-5 divide-y divide-rule border-y border-rule">{sale.items.map((item) => <div className="flex justify-between gap-4 py-4" key={item.id}><span><strong>{item.category_name}</strong>{item.name !== item.category_name ? <span className="invoice-muted mt-1 block">{item.name}</span> : null}{lensNameForItem(item) ? <span className="mt-1 block text-sm text-muted">{lensNameForItem(item)}</span> : null}<span className="mt-1 block text-sm text-muted">{item.qty} × {formatINR(item.unit_price_paise)}</span></span><strong>{formatINR(item.line_total_paise)}</strong></div>)}</div>
+         <div className="mt-5 divide-y divide-rule border-y border-rule">{sale.items.map((item) => <div className="flex justify-between gap-4 py-4" key={item.id}><span><ItemName item={item} /><span className="mt-1 block text-sm text-muted">{item.qty} × {formatINR(item.unit_price_paise)}</span></span><strong>{formatINR(item.line_total_paise)}</strong></div>)}</div>
         <div className="mt-5 space-y-2 border-b border-rule pb-5 text-sm"><div className="flex justify-between"><span className="text-muted">Subtotal</span><span>{formatINR(sale.subtotal_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Discount</span><span>− {formatINR(sale.discount_paise)}</span></div><div className="flex justify-between text-lg font-bold"><span>Total</span><span>{formatINR(sale.total_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Balance due</span><span>{formatINR(sale.balance_paise)}</span></div></div>
         <div className="mt-5 flex gap-2"><Button variant="primary" type="button" onClick={() => window.print()}>Print / Save PDF</Button><Button variant="secondary" type="button" onClick={onNewSale}>New sale</Button></div>
       </section>
@@ -138,8 +115,8 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
 
         <Section>
           <table className="invoice-table">
-             <thead><tr><th className="invoice-item-cell">Item</th><th>Details</th><th className="invoice-number-cell">Qty</th><th className="invoice-number-cell">Rate</th>{gst ? <th className="invoice-number-cell">Tax</th> : null}<th className="invoice-number-cell">Amount</th></tr></thead>
-             <tbody>{sale.items.map((item) => <tr key={item.id}><td className="invoice-item-cell"><strong>{item.category_name}</strong>{item.name !== item.category_name ? <span className="invoice-muted">{item.name}</span> : null}</td><td>{parseDetails(item.details_json) || (lensNameForItem(item) ? `Lens name: ${lensNameForItem(item)}` : "—")}</td><td className="invoice-number-cell">{item.qty}</td><td className="invoice-number-cell">{formatINR(item.unit_price_paise)}</td>{gst ? <td className="invoice-number-cell">{formatINR(item.tax_paise)}</td> : null}<td className="invoice-number-cell"><strong>{formatINR(item.line_total_paise)}</strong></td></tr>)}</tbody>
+             <thead><tr><th className="invoice-item-cell">Item</th><th className="invoice-number-cell">Qty</th><th className="invoice-number-cell">Rate</th>{gst ? <th className="invoice-number-cell">Tax</th> : null}<th className="invoice-number-cell">Amount</th></tr></thead>
+             <tbody>{sale.items.map((item) => <tr key={item.id}><td className="invoice-item-cell"><ItemName item={item} /></td><td className="invoice-number-cell">{item.qty}</td><td className="invoice-number-cell">{formatINR(item.unit_price_paise)}</td>{gst ? <td className="invoice-number-cell">{formatINR(item.tax_paise)}</td> : null}<td className="invoice-number-cell"><strong>{formatINR(item.line_total_paise)}</strong></td></tr>)}</tbody>
           </table>
         </Section>
 
