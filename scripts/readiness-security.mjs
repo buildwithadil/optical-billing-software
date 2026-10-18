@@ -16,8 +16,8 @@ for (const headers of [{}, { "Content-Type": "application/json" }, { "X-Requeste
 });
 await check("malformed JSON is sanitized", async () => {
   const response = await fetch(`${base}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" }, body: "{" });
-  assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { error: "Invalid JSON body", code: "INVALID_JSON" });
+  assert.equal(response.status, 422);
+  assert.deepEqual(await response.json(), { error: "Invalid JSON body", code: "VALIDATION", fields: { body: "Enter a valid JSON body" } });
 });
 await check("SQL injection remains bound data", async () => {
   const result = await api("GET", "/api/customers?q=" + encodeURIComponent("' OR 1=1; --"));

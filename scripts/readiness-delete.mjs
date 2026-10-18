@@ -7,7 +7,7 @@ assert.ok(process.env.READINESS_DB_PATH, "Provide isolated local D1 persistence 
 const execute = promisify(execFile);
 // Keep the event loop responsive so expired HTTP keep-alive sockets are processed.
 async function sql(statement) {
-  const { stdout } = await execute("npx", ["wrangler", "d1", "execute", "DB", "--local", "--persist-to", process.env.READINESS_DB_PATH, "--command", statement, "--json"], { encoding: "utf8" });
+  const { stdout } = await execute("npx", ["--no-install", "wrangler", "d1", "execute", "DB", "--local", ...(process.env.READINESS_WRANGLER_CONFIG ? ["--config", process.env.READINESS_WRANGLER_CONFIG] : []), "--persist-to", process.env.READINESS_DB_PATH, "--command", statement, "--json"], { encoding: "utf8" });
   return JSON.parse(stdout)[0].results;
 }
 const shop = await api("POST", "/api/shops", { name: "Delete cleanup probe", invoice_prefix: "DCP", invoice_format: "{PREFIX}/{FY}/{SEQ4}" });
