@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
-import { ArrowLeft, ChevronDown, ChevronUp, Check, ChevronRight, Eye, EyeOff, Plus } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Check, ChevronLeft, ChevronRight, Eye, EyeOff, Plus } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { auditResponseSchema, categoryListResponseSchema, lensNameListResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
+import { auditResponseSchema, brandLogoNameSchema, brandLogoSchema, categoryListResponseSchema, lensNameListResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type BrandLogo, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
 import { accentForSurface, bestContrastText } from "../../../shared/theme";
 import { ApiError, apiRequest, deleteRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
@@ -12,6 +12,7 @@ import { useSchemaForm } from "../hooks/useSchemaForm";
 import { auditQuerySchema, catalogNameSchema, createUserResetPasswordSchema, imageDataUrlSchema } from "../../../shared/schemas";
 import { createUserFormSchema, userEditFormSchema } from "../lib/form-schemas";
 import { diffFormValues } from "../lib/form-validation";
+import { cacheBrandLogos, loadBrandLogos, resizeBrandLogo } from "../lib/brand-logos";
 
 type SettingsSection = "home" | "shops" | "users" | "categories" | "branding" | "data";
 const sections: Array<{ id: Exclude<SettingsSection, "home">; label: string; path: string }> = [
@@ -263,14 +264,192 @@ function CategoriesSection() {
   return <>{error ? <p className="mb-5 text-sm text-danger" role="alert">{error}</p> : null}<div className="grid gap-10 lg:grid-cols-2"><CatalogList title="Categories" kind="category" items={categories} onReload={load} /><CatalogList title="Lens names" kind="lens" items={lensNames} onReload={load} /></div></>;
 }
 
+function BrandLogosSection() {
+  const { user } = useAuth();
+  const userId = user?.id;
+  const [logos, setLogos] = useState<BrandLogo[]>([]);
+  const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
+  const [rowState, setRowState] = useState<Record<string, { saved?: boolean; error?: string }>>({});
+  const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
+  const [newPreview, setNewPreview] = useState<string | null>(null);
+  const [newFileBusy, setNewFileBusy] = useState(false);
+  const [newBusy, setNewBusy] = useState(false);
+  const [newError, setNewError] = useState<string | null>(null);
+
+  const ordered = [...logos].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
+
+  function replaceLogos(next: BrandLogo[], syncNames = true): void {
+    setLogos(next);
+    if (userId) cacheBrandLogos(userId, next);
+    if (syncNames) setNameDrafts(Object.fromEntries(next.map((logo) => [logo.id, logo.name])));
+  }
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    void loadBrandLogos(userId, (next) => {
+      if (cancelled) return;
+      setLogos(next);
+      setNameDrafts(Object.fromEntries(next.map((logo) => [logo.id, logo.name])));
+      setLoading(false);
+    }).catch((caught) => {
+      if (cancelled) return;
+      setLoading(false);
+      setError(errorText(caught));
+    });
+    return () => { cancelled = true; };
+  }, [userId]);
+
+  function markSaved(id: string): void {
+    setRowState((current) => ({ ...current, [id]: { saved: true } }));
+    window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800);
+  }
+
+  function setSaving(id: string, saving: boolean): void {
+    setSavingIds((current) => {
+      const next = new Set(current);
+      if (saving) next.add(id); else next.delete(id);
+      return next;
+    });
+  }
+
+  async function patchLogo(logo: BrandLogo, patch: { name?: string; active?: boolean; sort_order?: number }): Promise<void> {
+    if (savingIds.size > 0) return;
+    const previous = logos;
+    const optimistic = logos.map((candidate) => candidate.id === logo.id ? { ...candidate, ...patch } : candidate);
+    replaceLogos(optimistic, false);
+    setRowState((current) => ({ ...current, [logo.id]: {} }));
+    setSaving(logo.id, true);
+    try {
+      const saved = brandLogoSchema.parse(await jsonRequest<unknown>("/api/brand-logos", "PATCH", { id: logo.id, ...patch }));
+      replaceLogos(logos.map((candidate) => candidate.id === logo.id ? saved : candidate), false);
+      markSaved(logo.id);
+    } catch (caught) {
+      replaceLogos(previous, false);
+      setNameDrafts((current) => ({ ...current, [logo.id]: logo.name }));
+      setRowState((current) => ({ ...current, [logo.id]: { error: errorText(caught) } }));
+    } finally {
+      setSaving(logo.id, false);
+    }
+  }
+
+  async function saveName(logo: BrandLogo): Promise<void> {
+    const result = brandLogoNameSchema.safeParse(nameDrafts[logo.id] ?? logo.name);
+    if (!result.success) {
+      setRowState((current) => ({ ...current, [logo.id]: { error: result.error.issues[0]?.message ?? "Enter a valid name" } }));
+      return;
+    }
+    setNameDrafts((current) => ({ ...current, [logo.id]: result.data }));
+    if (result.data === logo.name) return;
+    await patchLogo(logo, { name: result.data });
+  }
+
+  async function moveLogo(logo: BrandLogo, direction: -1 | 1): Promise<void> {
+    if (savingIds.size > 0) return;
+    const index = ordered.findIndex((candidate) => candidate.id === logo.id);
+    const target = ordered[index + direction];
+    if (!target) return;
+    const previous = logos;
+    const next = [...ordered];
+    [next[index], next[index + direction]] = [next[index + direction], next[index]];
+    const reordered = next.map((candidate, nextIndex) => ({ ...candidate, sort_order: nextIndex }));
+    const changed = reordered.filter((candidate, nextIndex) => candidate.sort_order !== ordered[nextIndex]?.sort_order);
+    replaceLogos(reordered, false);
+    setRowState((current) => ({ ...current, [logo.id]: {} }));
+    setSavingIds(new Set(changed.map((candidate) => candidate.id)));
+    try {
+      await Promise.all(changed.map((candidate) => jsonRequest("/api/brand-logos", "PATCH", { id: candidate.id, sort_order: candidate.sort_order })));
+      markSaved(logo.id);
+    } catch (caught) {
+      replaceLogos(previous, false);
+      setRowState((current) => ({ ...current, [logo.id]: { error: errorText(caught) } }));
+    } finally {
+      setSavingIds(new Set());
+    }
+  }
+
+  function fileName(file: File): string {
+    const value = file.name.replace(/\.[^.]+$/u, "").trim().slice(0, 40);
+    return value.length >= 2 ? value : "";
+  }
+
+  async function selectNewFile(event: ChangeEvent<HTMLInputElement>): Promise<void> {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setNewFileBusy(true);
+    setNewError(null);
+    try {
+      setNewPreview(await resizeBrandLogo(file));
+      setNewName((current) => current || fileName(file));
+    } catch (caught) {
+      setNewPreview(null);
+      setNewError(caught instanceof Error ? caught.message : "Unable to read this image");
+    } finally {
+      setNewFileBusy(false);
+    }
+  }
+
+  async function addLogo(): Promise<void> {
+    if (newBusy || newFileBusy) return;
+    const name = brandLogoNameSchema.safeParse(newName);
+    if (!name.success) { setNewError(name.error.issues[0]?.message ?? "Enter a valid name"); return; }
+    if (!newPreview) { setNewError("Choose a logo image"); return; }
+    setNewBusy(true);
+    setNewError(null);
+    try {
+      const created = brandLogoSchema.parse(await jsonRequest<unknown>("/api/brand-logos", "POST", { name: name.data, data_url: newPreview, sort_order: ordered.length, active: true }));
+      replaceLogos([...logos, created]);
+      setNewName("");
+      setNewPreview(null);
+      markSaved(created.id);
+    } catch (caught) {
+      setNewError(errorText(caught));
+    } finally {
+      setNewBusy(false);
+    }
+  }
+
+  if (user?.role !== "admin") return null;
+
+  return <section className="mt-10 max-w-[960px] border-t border-rule pt-8" aria-labelledby="brand-logos-title">
+    <header className="border-b border-rule pb-4"><h3 id="brand-logos-title" className="font-display text-xl font-bold">Brand logos on invoices</h3><p className="mt-2 text-[13px] text-muted">Shown in one row at the bottom of every invoice. Up to 7 logos.</p></header>
+    {error ? <p className="border-b border-rule py-3 text-sm text-danger" role="alert">{error}</p> : null}
+    {loading ? <p className="py-6 text-sm text-muted">Loading logos…</p> : <div className="grid gap-4 pt-5 sm:grid-cols-2 lg:grid-cols-3">
+      {ordered.map((logo, index) => {
+        const status = rowState[logo.id];
+        const saving = savingIds.size > 0;
+        return <article className="border border-rule bg-surface p-4" key={logo.id}>
+          <div className="flex h-28 items-center justify-center border border-rule bg-bg p-2"><img className="max-h-[100px] max-w-full object-contain" src={logo.data_url} alt={logo.name} /></div>
+          <div className="mt-4"><Input label="Name" maxLength={40} value={nameDrafts[logo.id] ?? logo.name} disabled={saving} onChange={(event) => setNameDrafts((current) => ({ ...current, [logo.id]: event.target.value }))} onBlur={() => void saveName(logo)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />{status?.error ? <p className="mt-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3"><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" role="switch" aria-label={`Hide ${logo.name}`} checked={!logo.active} disabled={saving} onChange={() => void patchLogo(logo, { active: !logo.active })} />Hide</label><div className="flex gap-1"><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} left`} disabled={saving || index === 0} onClick={() => void moveLogo(logo, -1)}><ChevronLeft className="size-4" /></Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} right`} disabled={saving || index === ordered.length - 1} onClick={() => void moveLogo(logo, 1)}><ChevronRight className="size-4" /></Button></div></div>
+          {status?.saved ? <p className="mt-3 inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Saved</p> : null}
+        </article>;
+      })}
+      <article className="border border-dashed border-rule bg-bg p-4">
+        <h3 className="mb-3 font-medium">Add logo</h3><div className="flex h-28 items-center justify-center border border-rule bg-surface p-2">{newPreview ? <img className="max-h-[100px] max-w-full object-contain" src={newPreview} alt="New logo preview" /> : <span className="text-sm text-muted">No logo selected</span>}</div>
+        <div className="mt-4"><FileInput accept="image/png,image/jpeg,image/webp" onChange={(event) => void selectNewFile(event)} disabled={newFileBusy || newBusy}>{newFileBusy ? "Resizing…" : newPreview ? "Choose another image" : "Choose logo image"}</FileInput></div>
+        <div className="mt-3"><Input label="Name" required maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} placeholder="Logo name" /></div>
+        {newError ? <p className="mt-2 text-xs text-danger" role="alert">{newError}</p> : null}
+        <Button className="mt-3 w-full" variant="secondary" type="button" disabled={newFileBusy} loading={newBusy} onClick={() => void addLogo()}><Plus className="size-4" />Add logo</Button>
+      </article>
+    </div>}
+  </section>;
+}
+
 function BrandingSection({ notify, onDirtyChange }: { notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
-  const { theme, setTheme } = useTheme(); const [draft, setDraft] = useState<ThemeUpdate>({ appName: theme.appName, accent: theme.accent, radius: theme.radius, font: theme.font, defaultMode: theme.defaultMode, logoDataUrl: theme.logoDataUrl }); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const { theme, setTheme } = useTheme(); const { user } = useAuth(); const [draft, setDraft] = useState<ThemeUpdate>({ appName: theme.appName, accent: theme.accent, radius: theme.radius, font: theme.font, defaultMode: theme.defaultMode, logoDataUrl: theme.logoDataUrl }); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   useEffect(() => setDraft({ appName: theme.appName, accent: theme.accent, radius: theme.radius, font: theme.font, defaultMode: theme.defaultMode, logoDataUrl: theme.logoDataUrl }), [theme]);
   const validation = useSchemaForm(themeUpdateSchema, draft);
   const [logoBusy, setLogoBusy] = useState(false);
   const light = accentForSurface(draft.accent, "light"); const dark = accentForSurface(draft.accent, "dark");
   async function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (busy || logoBusy) return; const input = validation.validate(); if (!input) return; setBusy(true); setError(null); try { const value = themeSchema.parse(await jsonRequest<unknown>("/api/settings/theme", "PUT", input)); setTheme(value); onDirtyChange(false); notify("Branding saved"); } catch (caught) { validation.acceptServerError(caught); setError(errorText(caught)); } finally { setBusy(false); } }
-  return <form {...validation.formProps} className="max-w-[560px] space-y-5 pb-24" onSubmit={(event) => void save(event)}>
+  return <><form {...validation.formProps} className="max-w-[560px] space-y-5 pb-24" onSubmit={(event) => void save(event)}>
     <fieldset disabled={busy} className="space-y-5">
       <Input {...validation.field("appName")} label="App name" required maxLength={40} value={draft.appName} onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, appName: event.target.value }); }} />
       <Field label="Accent colour"><ColorInput {...validation.field("accent")} value={draft.accent} showText onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, accent: event.target.value }); }} />{validation.errors.accent ? <span className="mt-1 block text-sm text-danger">{validation.errors.accent}</span> : null}</Field>
@@ -279,7 +458,7 @@ function BrandingSection({ notify, onDirtyChange }: { notify: (message: string) 
     </fieldset>
     <div className="grid gap-4 sm:grid-cols-2">{([["Light", light], ["Dark", dark]] as const).map(([label, color]) => <div key={label} className="border border-rule p-4" style={{ borderTopColor: color ?? undefined }}><p className="font-semibold">{label} preview</p><Button className="mt-4" variant="primary" style={{ background: color ?? undefined, color: bestContrastText(color ?? "") ?? undefined }} type="button">Primary action</Button></div>)}</div>
     {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" disabled={logoBusy} loading={busy}>Save branding</Button></div>
-  </form>;
+  </form>{user?.role === "admin" ? <BrandLogosSection /> : null}</>;
 }
 
 function DataAuditSection() {
