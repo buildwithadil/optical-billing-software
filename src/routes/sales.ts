@@ -412,6 +412,17 @@ async function assertBrandLogos(env: Env, logoIds: string[]): Promise<void> {
   }
 }
 
+async function activeBrandLogoIds(env: Env): Promise<string[]> {
+  const rows = await env.DB.prepare(
+    `SELECT id
+     FROM brand_logos
+     WHERE active = 1
+     ORDER BY sort_order, name COLLATE NOCASE, id
+     LIMIT 20`
+  ).all<{ id: string }>();
+  return rows.results.map((row) => row.id);
+}
+
 const createSale: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
@@ -435,7 +446,8 @@ const createSale: Handler<Env> = async (req, res) => {
   const customer = await req.env.DB.prepare("SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes FROM customers WHERE id = ?").bind(input.customer_id).first<CustomerSaleRow>();
   if (!customer) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
 
-  await assertBrandLogos(req.env, input.logo_ids);
+  const logoIds = input.logo_ids ?? await activeBrandLogoIds(req.env);
+  await assertBrandLogos(req.env, logoIds);
   const categoryNames = await assertActiveCategories(req.env, input.items.flatMap((item) => item.category_id ? [item.category_id] : []));
   const gstApplied = Boolean(shop.gstin?.trim());
   if (input.first_payment?.amount_paise && input.first_payment.method === "upi" && !shop.upi_vpa?.trim()) {
@@ -505,7 +517,7 @@ const createSale: Handler<Env> = async (req, res) => {
         customer.id,
         input.prescription_id ?? null,
         input.delivery_date ?? null,
-        JSON.stringify(input.logo_ids),
+        JSON.stringify(logoIds),
         fy,
         shop.id,
         fy,
@@ -594,7 +606,7 @@ const createSale: Handler<Env> = async (req, res) => {
       action: "sale.create",
       entity: "sales",
       entityId: input.id,
-      metadata: { total_paise: totals.total_paise, item_count: totals.lines.length, gst_applied: gstApplied, first_payment: Boolean(firstPayment), delivery_date: input.delivery_date ?? null, logo_count: input.logo_ids.length },
+      metadata: { total_paise: totals.total_paise, item_count: totals.lines.length, gst_applied: gstApplied, first_payment: Boolean(firstPayment), delivery_date: input.delivery_date ?? null, logo_count: logoIds.length },
       at: createdAt
     })
   ];

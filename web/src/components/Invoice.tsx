@@ -107,7 +107,7 @@ function Totals({ model }: { model: InvoiceModel }) {
     ] : <div className="invoice-gst-breakup" key={`${group.rate_bp}-igst`}><span>{group.rate_label} IGST</span><span>{moneyText(group.igst ?? group.tax)}</span></div>)}
     {totals.round_off ? <div><span>Round-off</span><span>{moneyText(totals.round_off)}</span></div> : null}
     <div className="invoice-total-row"><strong>Total</strong><strong>{moneyText(totals.total, true)}</strong></div>
-    <div className="invoice-paid-row"><span>{totals.paid_in_full ? "Paid in full" : "Paid"}</span><strong>{moneyText(totals.received, true)}</strong></div>
+    <div className="invoice-paid-row"><span>{totals.paid_in_full ? "Paid in full" : "Paid"}</span><strong>{moneyText(totals.received)}</strong></div>
     <div className="invoice-balance"><span>Balance due</span><strong>{moneyText(totals.balance, true)}</strong></div>
   </div>;
 }
@@ -115,7 +115,7 @@ function Totals({ model }: { model: InvoiceModel }) {
 function Payments({ model }: { model: InvoiceModel }) {
   return <div className="invoice-payments">
     <h2 className="invoice-section-title">Payments received</h2>
-    {model.payments.lines.length ? <div className="invoice-payment-list">{model.payments.lines.map((payment) => <div className="invoice-payment-row" key={payment.id}><span>{payment.label}</span><strong className={payment.kind === "refund" ? "invoice-negative" : ""}>{moneyText(payment.amount, true)}</strong></div>)}</div> : <p className="invoice-muted">{model.payments.empty_label}</p>}
+    {model.payments.lines.length ? <div className="invoice-payment-list">{model.payments.lines.map((payment) => <div className="invoice-payment-row" key={payment.id}><span>{payment.label}</span><strong className={payment.kind === "refund" ? "invoice-negative" : ""}>{moneyText(payment.amount)}</strong></div>)}</div> : <p className="invoice-muted">{model.payments.empty_label}</p>}
     {model.payments.overflow ? <p className="invoice-overflow">+{model.payments.overflow.count} more</p> : null}
   </div>;
 }
@@ -170,8 +170,7 @@ function InvoiceDocument({ model, brandLogos, className = "" }: InvoiceDocumentP
       <InvoiceClosing model={model} />
       {model.paper_format !== "THERMAL80" && logos.length ? <div className="invoice-brand-strip" aria-label="Invoice brand logos">{logos.map((logo) => <img key={logo.id} data-logo-id={logo.id} src={logo.data_url} alt={logo.name} />)}</div> : null}
       <footer className="invoice-footer">
-         <p>Billed by {model.billed_by ?? "Unknown"}</p>
-        {model.footer ? <p className="invoice-pre-wrap">{model.footer}</p> : null}
+         <div><p>Billed by {model.billed_by ?? "Unknown"}</p>{model.footer ? <p className="invoice-pre-wrap">{model.footer}</p> : null}</div>
         <p className="invoice-thank-you">Thank you</p>
       </footer>
     </div>

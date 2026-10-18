@@ -576,9 +576,9 @@ export const saleCreateSchema = z.object({
   customer_id: z.string().uuid(),
   prescription_id: z.string().uuid().nullable().optional(),
   delivery_date: deliveryDateSchema.nullable().optional(),
-  logo_ids: z.array(z.string().uuid()).max(20).optional().default([]).superRefine((ids, ctx) => {
+  logo_ids: z.array(z.string().uuid()).max(20).superRefine((ids, ctx) => {
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", message: "Choose each brand logo only once" });
-  }),
+  }).optional(),
   items: z.array(saleItemInputSchema).min(1).max(MAX_SALE_ITEMS),
   discount: saleDiscountSchema,
   first_payment: z.object({

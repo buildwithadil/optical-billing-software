@@ -68,7 +68,7 @@ function totalsRows(model: InvoiceModel, fontSize: number): PdfRow[] {
   }
   if (totals.round_off) rows.push({ kind: "pair", label: "Round-off", value: moneyText(totals.round_off) });
   rows.push({ kind: "pair", label: "Total", value: moneyText(totals.total, true), size: fontSize + 2, topRule: true, before: 4, after: 1 });
-  rows.push({ kind: "pair", label: totals.paid_in_full ? "Paid in full" : "Paid", value: moneyText(totals.received, true), before: 2 });
+   rows.push({ kind: "pair", label: totals.paid_in_full ? "Paid in full" : "Paid", value: moneyText(totals.received), before: 2 });
   rows.push({ kind: "pair", label: "Balance due", value: moneyText(totals.balance, true), topRule: true, before: 3, after: 1 });
   return rows;
 }
@@ -79,7 +79,7 @@ function paymentRows(model: InvoiceModel, fontSize: number): PdfRow[] {
     rows.push({ kind: "text", value: model.payments.empty_label, colour: MUTED, before: 1 });
   } else {
     for (const payment of model.payments.lines) {
-      rows.push({ kind: "pair", label: payment.label, value: moneyText(payment.amount, true), colour: MUTED, before: 1 });
+       rows.push({ kind: "pair", label: payment.label, value: moneyText(payment.amount), colour: MUTED, before: 1 });
     }
   }
   if (model.payments.overflow) {
@@ -568,7 +568,7 @@ export async function buildInvoicePdf(sale: SaleResponse, brandLogos: readonly B
   pdf.setProperties({ title: `${model.title} ${model.header.invoice_no}`, author: model.header.shop_name });
 
    const margin = model.paper_format === "THERMAL80" ? 4 * MM : model.paper_format === "5X7" ? 5 * MM : 12 * MM;
-  const layout = new Layout(pdf, dimensions[0], dimensions[1], margin, model.paper_format === "5X7" ? 7.5 : 8.5, model.paper_format, model.cancelled);
+   const layout = new Layout(pdf, dimensions[0], dimensions[1], margin, 8.5, model.paper_format, model.cancelled);
   layout.header(model);
   layout.customer(model);
   layout.items(model);

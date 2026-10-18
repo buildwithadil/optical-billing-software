@@ -28,7 +28,8 @@ describe("invoice-v2 backend validation", () => {
     const parsed = saleCreateSchema.parse({ ...sale, delivery_date: today, logo_ids: [secondId, id] });
     expect(parsed.delivery_date).toBe(today);
     expect(parsed.logo_ids).toEqual([secondId, id]);
-    expect(saleCreateSchema.parse(sale).logo_ids).toEqual([]);
+    expect(Object.hasOwn(saleCreateSchema.parse(sale), "logo_ids")).toBe(false);
+    expect(saleCreateSchema.parse({ ...sale, logo_ids: [] }).logo_ids).toEqual([]);
     expect(saleCreateSchema.safeParse({ ...sale, delivery_date: "2000-01-01" }).success).toBe(false);
     expect(saleCreateSchema.safeParse({ ...sale, delivery_date: "2026-02-30" }).success).toBe(false);
     expect(saleCreateSchema.safeParse({ ...sale, logo_ids: [id, id] }).success).toBe(false);

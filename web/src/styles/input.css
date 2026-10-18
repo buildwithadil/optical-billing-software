@@ -201,9 +201,9 @@
   .invoice-prescription p { margin: 5px 0 0; color: black; opacity: .68; }
   .invoice-brand-strip { display: flex; justify-content: center; align-items: center; gap: 5mm; margin-top: 12px; padding-top: 8px; border-top: 1px solid rgb(var(--rule)); break-inside: avoid; page-break-inside: avoid; }
   .invoice-brand-strip img { width: 9mm; height: 9mm; flex: 0 0 9mm; object-fit: contain; }
-  .invoice-footer { margin-top: 10px; border-top: 1px solid rgb(0 0 0 / .25); padding-top: 7px; color: black; opacity: .68; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+  .invoice-footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; border-top: 1px solid rgb(0 0 0 / .25); padding-top: 7px; color: black; opacity: .68; text-align: left; break-inside: avoid; page-break-inside: avoid; }
   .invoice-footer p { margin: 0; }
-  .invoice-thank-you { margin-top: 5px !important; color: black; opacity: 1; font-family: var(--font-display); font-weight: 700; }
+  .invoice-thank-you { margin: 0 !important; align-self: end; color: black; opacity: 1; font-family: var(--font-display); font-weight: 700; text-align: right; }
   .invoice-watermark { position: absolute; top: 45%; left: 50%; z-index: 0; color: rgb(10 10 11 / 0.12); font-size: 42pt; font-weight: 900; letter-spacing: .12em; transform: translate(-50%, -50%) rotate(-24deg); pointer-events: none; }
   .invoice-page > *:not(.invoice-watermark) { position: relative; z-index: 1; }
 

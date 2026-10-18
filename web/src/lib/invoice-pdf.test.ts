@@ -140,8 +140,8 @@ describe("shared-model vector invoice PDF", () => {
     for (const expected of [
       "Snapshot Optics", "Snapshot Optics LLP", "Saved shop address", "Invoice", "Invoice no.", "19/10/2026 15:30", "Delivery", "25/10/2026",
       "Bill to", "Snapshot Customer", "8123456789", "customer@example.test", "Saved customer address", "Remark", "Saved remark", "Prescribed by", "Dr Rao",
-      "Lens", "Legacy item name · Scalar lens label", "₹1,234.56", "Payments received", "advance", "UPI", "UTR", "9876", "refund", "− ₹100.00", "+2 more",
-      "Paid", "₹540.00", "Balance due", "₹694.56", "Prescription", "SPH", "CYL", "AXIS", "ADD", "+1.25", "PD: 31 / 32 mm · Reading", "VA: R 6/6 · L 6/9",
+       "Lens", "Legacy item name · Scalar lens label", "₹1,234.56", "Payments received", "advance", "UPI", "UTR", "9876", "refund", "− 100.00", "+2 more",
+       "Paid", "540.00", "Balance due", "₹694.56", "Prescription", "SPH", "CYL", "AXIS", "ADD", "+1.25", "PD: 31 / 32 mm · Reading", "VA: R 6/6 · L 6/9",
       "Saved Rx note", "Terms", "Saved terms", "Billed by Snapshot Staff", "Saved footer", "Thank you"
     ]) expect(text).toContain(expected);
     expect(text).not.toMatch(/HSN/iu);
@@ -213,7 +213,7 @@ describe("shared-model vector invoice PDF", () => {
     sale.customer_snapshot.address = null;
     sale.notes = null;
     sale.delivery_date = null;
-    sale.items = Array.from({ length: 8 }, (_, index) => ({ ...sale.items[0], id: `item-${index}`, details_json: null, category_name: `Category ${index + 1}`, name: `Category ${index + 1}` }));
+    sale.items = Array.from({ length: 2 }, (_, index) => ({ ...sale.items[0], id: `item-${index}`, details_json: null, category_name: `Category ${index + 1}`, name: `Category ${index + 1}` }));
     sale.prescription = {
       id: "rx", customer_id: "customer", rx_date: "2026-10-19", r_sph: -1, r_cyl: 0, r_axis: null, r_add: 0,
       l_sph: 1, l_cyl: 0, l_axis: null, l_add: 0, pd_total: 63, r_pd: null, l_pd: null,

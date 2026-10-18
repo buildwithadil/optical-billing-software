@@ -80,6 +80,15 @@ const rx = { rx_date: new Date().toISOString().slice(0, 10), r_sph: 1.25, r_cyl:
 await check("CYL without AXIS rejected", async () => { await expect(admin, "POST", `/api/customers/${customer.id}/prescriptions`, { ...rx, r_axis: null }, 422); });
 const prescription = await expect(admin, "POST", `/api/customers/${customer.id}/prescriptions`, rx, 201);
 const makeSale = (shop, extra = {}) => ({ id: randomUUID(), shop_id: shop.id, customer_id: customer.id, items: [{ category_name: "Frame", qty: 1, unit_price_paise: 10000, ...(shop.gstin ? { gst_rate_bp: 1800 } : {}) }], discount: { type: "amount", amount_paise: 0 }, ...extra });
+const brandImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+const brandLogo = await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Brand", data_url: brandImage, sort_order: 10, active: true }, 201);
+const earlierBrandLogo = await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Earlier Brand", data_url: brandImage, sort_order: 5, active: true }, 201);
+await check("brand logo list is ordered and explicit IDs are validated", async () => {
+  const listed = await expect(admin, "GET", "/api/brand-logos", undefined, 200);
+  assert.deepEqual(listed.brand_logos.filter((logo) => logo.active).map((logo) => logo.id), [earlierBrandLogo.id, brandLogo.id]);
+  await expect(admin, "POST", "/api/sales", makeSale(gst, { logo_ids: [randomUUID()] }), 422);
+});
+const deliveryDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 await check("strict names and invoice prefixes reject invalid input with 422", async () => {
   await expect(admin, "POST", "/api/shops", shopInput("Readiness Shop 5", "RS"), 422);
   await expect(admin, "POST", "/api/shops", shopInput("Readiness Invalid", "R-"), 422);
@@ -94,21 +103,25 @@ await check("sale item contract rejects removed name and HSN fields with 422", a
     await expect(admin, "POST", "/api/sales", input, 422);
   }
 });
-const inclusiveInput = makeSale(gst, { items: [{ category_name: "Lens", lens_name: lens.name, qty: 1, unit_price_paise: 11800, gst_rate_bp: 1800 }], prescription_id: prescription.id, first_payment: { id: randomUUID(), method: "upi", amount_paise: 2000 } });
+const inclusiveInput = makeSale(gst, { items: [{ category_name: "Lens", lens_name: lens.name, qty: 1, unit_price_paise: 11800, gst_rate_bp: 1800 }], prescription_id: prescription.id, delivery_date: deliveryDate, first_payment: { id: randomUUID(), method: "upi", amount_paise: 2000 } });
 const inclusive = await expect(admin, "POST", "/api/sales", inclusiveInput, 201);
 await check("inclusive GST, typed rate, Lens prescription, advance", async () => {
   assert.equal(inclusive.taxable_paise, 10000); assert.equal(inclusive.cgst_paise + inclusive.sgst_paise, 1800); assert.equal(inclusive.paid_paise, 2000); assert.equal(inclusive.payments[0].kind, "advance");
   assert.equal(inclusive.items[0].lens_name, lens.name);
+  assert.equal(inclusive.delivery_date, deliveryDate);
+  assert.deepEqual(inclusive.logo_ids, [earlierBrandLogo.id, brandLogo.id]);
   assert.equal((await expect(admin, "GET", `/api/sales/${inclusive.id}`, undefined, 200)).items[0].lens_name, lens.name);
 });
 await expect(admin, "PATCH", "/api/shops", { id: gst.id, tax_inclusive: false }, 200);
-const exclusive = await expect(admin, "POST", "/api/sales", makeSale(gst, { discount: { type: "percent", percent_bp: 1000 } }), 201);
+const exclusive = await expect(admin, "POST", "/api/sales", makeSale(gst, { logo_ids: [brandLogo.id, earlierBrandLogo.id], discount: { type: "percent", percent_bp: 1000 } }), 201);
 await check("exclusive GST with percent discount", async () => {
   assert.equal(exclusive.tax_inclusive, false); assert.equal(exclusive.discount_paise, 1000); assert.equal(exclusive.taxable_paise, 9000); assert.equal(exclusive.cgst_paise + exclusive.sgst_paise, 1620); assert.equal(exclusive.total_paise, 10600);
+  assert.deepEqual(exclusive.logo_ids, [brandLogo.id, earlierBrandLogo.id]);
 });
-const plainSale = await expect(admin, "POST", "/api/sales", makeSale(plain, { discount: { type: "amount", amount_paise: 123 } }), 201);
+const plainSale = await expect(admin, "POST", "/api/sales", makeSale(plain, { logo_ids: [], discount: { type: "amount", amount_paise: 123 } }), 201);
 await check("non-GST request omits tax fields; server zeros tax", async () => {
   assert.equal(plainSale.gst_applied, false); assert.equal(plainSale.cgst_paise + plainSale.sgst_paise + plainSale.igst_paise, 0); assert.equal(Object.hasOwn(plainSale.items[0], "hsn"), false); assert.equal(plainSale.items[0].gst_rate_bp, 0);
+  assert.deepEqual(plainSale.logo_ids, []);
 });
 await check("duplicate sale id returns one sale and no invoice gap", async () => {
   const duplicate = await expect(admin, "POST", "/api/sales", inclusiveInput, 200);
@@ -146,7 +159,7 @@ await check("report payment sums and per-shop invoice counters", async () => {
   assert.equal(row.cash_received_paise, 9800); assert.equal(row.upi_received_paise, 2000); assert.equal(row.refunds_paise, 100);
   assert.equal(inclusive.invoice_no.endsWith("0001"), true); assert.equal(exclusive.invoice_no.endsWith("0002"), true); assert.equal(plainSale.invoice_no.endsWith("0001"), true);
 });
-const matrix = await permissionMatrix({ clients: { none, shopkeeper: keeper, admin }, gst, plain, user, customer, sale: inclusive, category, lens });
+const matrix = await permissionMatrix({ clients: { none, shopkeeper: keeper, admin }, gst, plain, user, customer, sale: inclusive, category, lens, brandLogo });
 await check("every mounted route permission matrix", async () => assert.deepEqual(matrix.filter((row) => row.expected !== row.actual), []));
 await check("export whitelist and shop-delete rules", async () => {
   await expect(admin, "GET", "/api/export/customers.csv", undefined, 200);
@@ -182,7 +195,7 @@ await check("change/reset passwords require matching confirm_password and retain
   await expect(keeper, "GET", "/api/auth/me", undefined, 401);
   await expect(keeper, "POST", "/api/auth/login", { username: user.username, password: credentials.keeper }, 200);
 });
-if (process.env.READINESS_FIXTURE) await writeFile(process.env.READINESS_FIXTURE, JSON.stringify({ base, username: setup.username, password: credentials.admin, keeperUsername: user.username, keeperPassword: credentials.keeper, gst, plain, customer, prescription, plainSale, lens }), { mode: 0o600 });
+if (process.env.READINESS_FIXTURE) await writeFile(process.env.READINESS_FIXTURE, JSON.stringify({ base, username: setup.username, password: credentials.admin, keeperUsername: user.username, keeperPassword: credentials.keeper, gst, plain, customer, prescription, plainSale, lens, brandLogo, earlierBrandLogo, deliveryDate }), { mode: 0o600 });
 await check("login lockout after five failures", async () => {
   const lock = client();
   for (let index = 0; index < 5; index += 1) await expect(lock, "POST", "/api/auth/login", { username: `lock-${randomUUID()}`, password: "wrong" }, 401);

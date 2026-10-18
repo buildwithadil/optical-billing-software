@@ -199,4 +199,11 @@ describe("buildInvoiceModel", () => {
     expect(model.billed_by).toBe("Saved Staff");
     expect(model.terms).toBe("Saved terms");
   });
+
+  test("does not invent a brand strip for a legacy sale without logo IDs", () => {
+    const sale = makeSale();
+    delete sale.logo_ids;
+
+    expect(buildInvoiceModel(sale, []).logo_ids).toEqual([]);
+  });
 });

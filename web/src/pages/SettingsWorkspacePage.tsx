@@ -111,7 +111,7 @@ function ShopsSection({ shops, onChange, notify, onDirtyChange }: { shops: Shop[
         <Group title="Details" open>
           <Input {...validation.field("name")} label="Shop name" required maxLength={60} value={draft.name} onChange={(event) => update("name", event.target.value)} />
           <Input {...validation.field("legal_name")} label="Legal name" maxLength={60} value={draft.legal_name ?? ""} onChange={(event) => update("legal_name", event.target.value || null)} />
-          <Input {...validation.field("phone")} label="Phone" phone inputMode="numeric" maxLength={10} value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} />
+           <Input {...validation.field("phone")} label="Phone" phone inputMode="tel" maxLength={81} value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} />
           <Input {...validation.field("email")} label="Email" type="email" maxLength={120} value={draft.email ?? ""} onChange={(event) => update("email", event.target.value || null)} />
           <Textarea {...validation.field("address")} label="Address" maxLength={250} value={draft.address ?? ""} onChange={(event) => update("address", event.target.value || null)} />
           <div className="grid gap-4 sm:grid-cols-2">{([ ["city", "City"], ["state", "State"], ["state_code", "State code"], ["pincode", "Pincode"] ] as const).map(([key, label]) => <Input key={key} {...validation.field(key)} label={label} inputMode={key === "state_code" || key === "pincode" ? "numeric" : "text"} maxLength={key === "state_code" ? 2 : key === "pincode" ? 6 : 120} value={draft[key] ?? ""} onChange={(event) => update(key, event.target.value || null)} />)}</div>
