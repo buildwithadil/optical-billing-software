@@ -36,6 +36,7 @@ interface SaleSummaryRow {
   status: "active" | "cancelled";
   total_paise: number;
   paid_paise: number;
+  delivery_date: string | null;
   created_at: string;
 }
 
@@ -223,15 +224,15 @@ const getCustomer: Handler<Env> = async (req, res) => {
 
   const [sales, prescriptions] = await Promise.all([
     req.env.DB.prepare(
-      `SELECT s.id, s.invoice_no, s.shop_id, sh.name AS shop_name, s.status, s.total_paise,
-              COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END), 0) AS paid_paise,
+      `SELECT s.id, s.invoice_no, s.shop_id, sh.name AS shop_name, s.status, s.total_paise, s.delivery_date,
+             COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END), 0) AS paid_paise,
               s.created_at
        FROM sales AS s
        INNER JOIN shops AS sh ON sh.id = s.shop_id
        LEFT JOIN payments AS p ON p.sale_id = s.id
        WHERE s.customer_id = ?
          AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS customer_access WHERE customer_access.user_id = ? AND customer_access.shop_id = s.shop_id))
-       GROUP BY s.id, s.invoice_no, s.shop_id, sh.name, s.status, s.total_paise, s.created_at
+       GROUP BY s.id, s.invoice_no, s.shop_id, sh.name, s.status, s.total_paise, s.delivery_date, s.created_at
        ORDER BY s.created_at DESC, s.id DESC
        LIMIT 100`
     )

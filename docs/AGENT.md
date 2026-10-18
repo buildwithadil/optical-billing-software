@@ -114,6 +114,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 - Sale creation is **one atomic `DB.batch([...])`**: (1) increment `invoice_counters`, (2) insert sale using the counter value via subquery, (3) insert items, (4) insert first payment (if any), (5) insert audit row. If anything fails, the whole batch rolls back (no counter gap).
 - **Never delete** sales or payments. Cancel instead (admin only): status → `cancelled`, reason required, number stays used and printed as CANCELLED.
 - **Snapshots:** save shop/customer details, `paper_format`, `billed_by`, category/lens names, prices and tax rates. New item `name` equals the category; legacy item names remain a secondary label. Settings/catalog renames never change old bills. Legacy HSN columns are unused.
+- Optional `delivery_date` is stored as a valid IST `YYYY-MM-DD` value that is today or later, and selected reusable `logo_ids` are stored in order in the sale snapshot. Brand logo assets are append-only: admins may update name, active state, and sort order, but never replace image data or delete a row.
 
 ### 5.2 Payments (advance + balance)
 - Methods: `cash` or `upi` only.
@@ -162,6 +163,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 - Phone is required and **searchable but NOT unique** (families share numbers). Search by name or phone; show all matches.
 - Adding a customer inline needs only **name + phone**. Everything else is optional.
 - Customers are shared across all shops. Their history shows sales (with shop), dues and prescriptions.
+- Shop contact phones may contain one or two comma/slash-separated mobile numbers or STD-coded landlines (8–12 digits); customer phone validation remains mobile-only.
 
 ---
 
@@ -180,6 +182,7 @@ Settings & admin (admin only unless noted)
 - `GET /settings/theme` — **public** (login screen branding), `PUT /settings/theme`
 - `GET/PUT /settings/general` (app name and invoice defaults)
 - `GET/POST/PATCH /shops` (`GET` returns only accessible shops for shopkeepers, with public fields)
+- `GET /brand-logos` (authenticated roles; all records including inactive, with `id`, `name`, `data_url`, `sort_order`, `active`, `created_at`), `POST/PATCH /brand-logos` (admin; 2–40 character names, PNG/JPEG/WebP data URLs ≤40 KB, max 7 active logos)
 - `GET/POST/PATCH /users`, `POST /users/:id/reset-password`, `PUT /users/:id/shops`
 - `GET/POST/PATCH /categories` and `/lens-names`: both roles can read active names, create and rename; admin can request all, hide/unhide and reorder. Names are trimmed, 2–40 characters, case-insensitively unique. Duplicate creates return the existing record; conflicting renames return 409.
 

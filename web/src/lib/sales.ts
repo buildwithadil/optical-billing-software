@@ -117,6 +117,9 @@ export interface SaleResponse {
   shop_id: string;
   customer_id: string;
   prescription_id: string | null;
+  /** Optional for sale payloads cached before invoice-v2. */
+  delivery_date?: string | null;
+  logo_ids?: string[];
   fy: string;
   seq: number;
   invoice_no: string;
