@@ -1,4 +1,5 @@
 import { formatINR } from "./money";
+import { paperFormatFromSnapshot, type PaperFormat } from "./paper-format";
 import { formatAxis, formatRxValue } from "./rx";
 
 export type InvoicePaymentKind = "full" | "advance" | "balance" | "refund";
@@ -20,6 +21,9 @@ export interface InvoiceShopSnapshot {
   invoice_footer: string | null;
   invoice_terms: string | null;
   logo_data_url?: string | null;
+  invoice_accent?: string | null;
+  paper_format?: PaperFormat;
+  paper_size?: "A4" | "THERMAL80";
   billed_by: string | null;
 }
 
@@ -142,6 +146,7 @@ export interface InvoiceItemRow {
   amount: InvoiceMoney;
   tax: InvoiceMoney | null;
   gst_rate_bp: number | null;
+  gst_rate: string | null;
 }
 
 export interface InvoicePrescriptionRow {
@@ -228,11 +233,13 @@ export interface InvoiceColumnsModel {
   item: "Item";
   qty: "Qty";
   rate: "Rate";
-  tax: "Tax" | null;
+  tax: "GST %" | null;
   amount: "Amount";
 }
 
 export interface InvoiceModel {
+  paper_format: PaperFormat;
+  accent: string | null;
   header: InvoiceHeaderModel;
   title: "Invoice" | "Tax Invoice";
   gstin: string | null;
@@ -479,7 +486,9 @@ export function buildInvoiceModel(
     },
     title,
     gstin: gst?.gstin ?? null,
-    columns: { item: "Item", qty: "Qty", rate: "Rate", tax: sale.gst_applied ? "Tax" : null, amount: "Amount" },
+    paper_format: paperFormatFromSnapshot(shop),
+    accent: textOrNull(shop.invoice_accent),
+    columns: { item: "Item", qty: "Qty", rate: "Rate", tax: sale.gst_applied ? "GST %" : null, amount: "Amount" },
     customer: {
       name: customer.name,
       phone: customer.phone,
@@ -492,16 +501,19 @@ export function buildInvoiceModel(
     delivery_date: sale.delivery_date ? formatInvoiceDateIST(sale.delivery_date) : null,
     items: sale.items.map((item) => {
       const lens = lensNameFor(item);
+      const legacyName = textOrNull(item.name) && item.name.trim() !== item.category_name.trim() ? textOrNull(item.name) : null;
+      const mutedLabel = [...new Set([legacyName, lens].filter((value): value is string => value !== null))].join(" · ") || null;
       return {
         category: item.category_name,
-        lens,
+        lens: mutedLabel,
         category_main_label: item.category_name,
-        lens_muted_label: lens,
+        lens_muted_label: mutedLabel,
         qty: item.qty,
         rate: money(item.unit_price_paise),
         amount: money(item.line_total_paise),
         tax: sale.gst_applied ? money(item.tax_paise) : null,
-        gst_rate_bp: sale.gst_applied ? item.gst_rate_bp : null
+        gst_rate_bp: sale.gst_applied ? item.gst_rate_bp : null,
+        gst_rate: sale.gst_applied ? rateLabel(item.gst_rate_bp) : null
       };
     }),
     prescription,

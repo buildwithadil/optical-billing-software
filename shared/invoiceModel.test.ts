@@ -93,8 +93,10 @@ describe("buildInvoiceModel", () => {
     const model = buildInvoiceModel(makeSale(), [payment(0)]);
 
     expect(model.title).toBe("Tax Invoice");
+    expect(model.paper_format).toBe("5X7");
     expect(model.gstin).toBe("27ABCDE1234F1Z5");
-    expect(model.columns.tax).toBe("Tax");
+    expect(model.columns.tax).toBe("GST %");
+    expect(model.items[0]?.gst_rate).toBe("18%");
     expect(model.items[0]?.tax?.paise).toBe(1800);
     expect(model.items[0]?.lens_muted_label).toBe("Blue cut");
     expect(model.totals.gst?.groups).toEqual([expect.objectContaining({ rate_bp: 1800, rate_label: "18%", taxable: { paise: 10000, text: "₹100.00" }, tax: { paise: 1800, text: "₹18.00" } })]);
@@ -118,6 +120,7 @@ describe("buildInvoiceModel", () => {
     expect(model.title).toBe("Invoice");
     expect(model.gstin).toBeNull();
     expect(model.columns.tax).toBeNull();
+    expect(model.items[0]?.gst_rate).toBeNull();
     expect(model.items[0]?.tax).toBeNull();
     expect(model.totals.gst).toBeNull();
     expect(model.totals.discount).toBeNull();
