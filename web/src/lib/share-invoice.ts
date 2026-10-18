@@ -1,4 +1,5 @@
 import type { SaleResponse } from "./sales";
+import type { BrandLogo } from "../../../shared/schemas";
 
 export type ShareInvoiceResult = "shared" | "saved" | "cancelled";
 
@@ -22,10 +23,10 @@ function downloadFile(file: File): void {
   }
 }
 
-export async function shareInvoice(sale: SaleResponse): Promise<ShareInvoiceResult> {
+export async function shareInvoice(sale: SaleResponse, brandLogos: readonly BrandLogo[] = []): Promise<ShareInvoiceResult> {
   // Neither jsPDF nor the embedded font is loaded into the initial application bundle.
   const { buildInvoicePdf, invoicePdfFilename } = await import("./invoice-pdf");
-  const pdf = await buildInvoicePdf(sale);
+  const pdf = await buildInvoicePdf(sale, brandLogos);
   const file = new File([pdf.output("arraybuffer")], invoicePdfFilename(sale.invoice_no), { type: "application/pdf" });
   if (!canShareFile(file)) {
     downloadFile(file);

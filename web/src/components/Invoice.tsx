@@ -194,7 +194,7 @@ export function Invoice({ sale, brandLogos, onBack, onNewSale }: InvoiceProps) {
         <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onBack}>← Back</Button>
         <div className="invoice-control-group invoice-toolbar-actions">
           <Button className="invoice-control invoice-control-primary" variant="primary" size="sm" type="button" onClick={print}>Print / Save PDF</Button>
-          <ShareInvoiceButton sale={sale} className="invoice-control invoice-control-secondary" />
+          <ShareInvoiceButton sale={sale} brandLogos={brandLogos} className="invoice-control invoice-control-secondary" />
           <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onNewSale}>New sale</Button>
         </div>
       </div>
@@ -203,7 +203,7 @@ export function Invoice({ sale, brandLogos, onBack, onNewSale }: InvoiceProps) {
         <InvoiceDocument model={model} brandLogos={brandLogos} />
         <div className="invoice-phone-actions no-print">
           <Button className="invoice-phone-action" variant="secondary" type="button" onClick={print}>Print</Button>
-          <ShareInvoiceButton sale={sale} className="invoice-phone-action invoice-phone-share" />
+          <ShareInvoiceButton sale={sale} brandLogos={brandLogos} className="invoice-phone-action invoice-phone-share" />
         </div>
       </section>
     </main>
