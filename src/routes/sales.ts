@@ -199,7 +199,7 @@ function parseJsonObject(value: string | null): Record<string, unknown> {
   }
 }
 
-function snapshotShop(shop: ShopSaleRow) {
+function snapshotShop(shop: ShopSaleRow, billedBy: string) {
   return {
     id: shop.id,
     name: shop.name,
@@ -222,7 +222,8 @@ function snapshotShop(shop: ShopSaleRow) {
     invoice_header: shop.invoice_header,
     invoice_footer: shop.invoice_footer,
     invoice_terms: shop.invoice_terms,
-    paper_size: shop.paper_size
+    paper_size: shop.paper_size,
+    billed_by: billedBy
   };
 }
 
@@ -230,13 +231,15 @@ function snapshotCustomer(customer: CustomerSaleRow) {
   return { ...customer };
 }
 
-function responseSale(row: SaleRow, paidPaise: number) {
+function responseSale(row: SaleRow, paidPaise: number, fallbackBilledBy: string | null = null) {
+  const shopSnapshot = parseJsonObject(row.shop_snapshot);
+  if (typeof shopSnapshot.billed_by !== "string" || !shopSnapshot.billed_by.trim()) shopSnapshot.billed_by = fallbackBilledBy;
   return {
     ...row,
     gst_applied: row.gst_applied === 1,
     tax_inclusive: row.tax_inclusive === 1,
     ...paymentSummary(row.total_paise, paidPaise, row.status),
-    shop_snapshot: parseJsonObject(row.shop_snapshot),
+    shop_snapshot: shopSnapshot,
     customer_snapshot: parseJsonObject(row.customer_snapshot)
   };
 }
@@ -325,9 +328,10 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
       s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
       s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
       s.cancelled_by, s.cancelled_at, s.cancel_reason,
+      creator.name AS created_by_name,
       COALESCE((SELECT SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END)
         FROM payments WHERE sale_id = s.id), 0) AS paid_paise
-      FROM sales AS s WHERE s.id = ?`).bind(sale.id),
+      FROM sales AS s LEFT JOIN users AS creator ON creator.id = s.created_by WHERE s.id = ?`).bind(sale.id),
     env.DB
       .prepare(
         `SELECT id, sale_id, sort_order, category_id, product_id, category_name, name, details_json,
@@ -338,8 +342,10 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
        .bind(sale.id),
     env.DB
       .prepare(
-        `SELECT id, sale_id, kind, method, amount_paise, upi_ref, note, received_by, received_at
-         FROM payments WHERE sale_id = ? ORDER BY received_at DESC, id DESC LIMIT 100`
+         `SELECT p.id, p.sale_id, p.kind, p.method, p.amount_paise, p.upi_ref, p.note,
+                 COALESCE(receiver.name, p.received_by) AS received_by, p.received_at
+          FROM payments AS p LEFT JOIN users AS receiver ON receiver.id = p.received_by
+          WHERE p.sale_id = ? ORDER BY p.received_at DESC, p.id DESC LIMIT 100`
       )
        .bind(sale.id),
      env.DB.prepare(
@@ -349,9 +355,9 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
         FROM prescriptions WHERE id = ? AND customer_id = ?`
      ).bind(sale.prescription_id, sale.customer_id)
   ]);
-  const current = summary.results[0] as unknown as SaleRow & { paid_paise: number };
+   const current = summary.results[0] as unknown as SaleRow & { paid_paise: number; created_by_name: string | null };
   return {
-    ...responseSale(current, current.paid_paise),
+     ...responseSale(current, current.paid_paise, current.created_by_name ?? null),
     items: items.results,
     payments: payments.results,
     prescription: (prescription.results[0] as PrescriptionSaleRow | undefined) ?? null
@@ -434,7 +440,7 @@ const createSale: Handler<Env> = async (req, res) => {
   }
   const fy = financialYear(new Date());
   const createdAt = new Date().toISOString();
-  const shopSnapshot = JSON.stringify(snapshotShop(shop));
+   const shopSnapshot = JSON.stringify(snapshotShop(shop, actor.name));
   const customerSnapshot = JSON.stringify(snapshotCustomer(customer));
   // A zero advance is an unpaid sale, not a zero-valued ledger row.
   const firstPayment = input.first_payment?.amount_paise ? input.first_payment : null;
