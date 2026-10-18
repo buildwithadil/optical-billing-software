@@ -54,6 +54,7 @@ function publicShop(row: ShopRow) {
     state_code: row.state_code,
     phone: row.phone,
     phone2: row.phone2,
+    phone2: row.phone2,
     gst_applied: Boolean(row.gstin?.trim()),
     tax_inclusive: row.tax_inclusive === 1,
     upi_vpa: row.upi_vpa,
@@ -207,6 +208,15 @@ export const patchShop: Handler<Env> = async (req, res) => {
      FROM shops WHERE id = ?`
   ).bind(parsed.id).first<ShopRow>();
   if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
+
+  const nextPhone = parsed.phone === undefined ? existing.phone : parsed.phone;
+  const nextPhone2 = parsed.phone2 === undefined ? existing.phone2 : parsed.phone2;
+  if (nextPhone && nextPhone2 && nextPhone === nextPhone2) {
+    throw new BlazeError(422, "Phone and second phone must differ", {
+      code: "VALIDATION",
+      fields: { phone2: "Second phone must differ from Phone" }
+    });
+  }
 
   const at = new Date().toISOString();
   const activeChanged = parsed.active !== undefined && parsed.active !== (existing.active === 1);

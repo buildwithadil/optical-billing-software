@@ -18,20 +18,20 @@ describe("shop PATCH updates", () => {
     });
   });
 
-  test("passes the unvalidated optional second phone through the shop patch SQL", () => {
+  test("normalizes the optional second phone through the shop patch SQL", () => {
     const input = shopInputSchema.parse({
       name: "Main Shop",
       invoice_prefix: "MAIN",
       invoice_format: "{PREFIX}/{FY}/{SEQ4}",
       phone2: "022-12345678"
     });
-    expect(input.phone2).toBe("022-12345678");
+    expect(input.phone2).toBe("2212345678");
 
     const patch = shopPatchSchema.parse({
       id: "00000000-0000-4000-8000-000000000001",
       phone2: input.phone2
     });
-    expect(shopPatchUpdate(patch)).toEqual({ fields: ["phone2"], values: ["022-12345678"] });
+    expect(shopPatchUpdate(patch)).toEqual({ fields: ["phone2"], values: ["2212345678"] });
   });
 });
 

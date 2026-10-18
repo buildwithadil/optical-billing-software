@@ -13,12 +13,13 @@ const sale = {
 const shop = { name: "Main Shop", invoice_prefix: "MAIN", invoice_format: "{PREFIX}/{FY}/{SEQ4}" };
 
 describe("invoice-v2 backend validation", () => {
-  test("normalizes one or two shop phones without widening customer phone rules", () => {
-    expect(shopInputSchema.parse({ ...shop, phone: "+91 98765-43210 / 022-12345678" }).phone).toBe("9876543210,02212345678");
-    expect(shopInputSchema.parse({ ...shop, phone: "9876543210, 8123456789" }).phone).toBe("9876543210,8123456789");
-    expect(shopInputSchema.safeParse({ ...shop, phone: "9876543210/8123456789/7123456789" }).success).toBe(false);
-    expect(shopInputSchema.safeParse({ ...shop, phone: "1234567" }).success).toBe(false);
-    expect(shopInputSchema.safeParse({ ...shop, phone: "1234567890" }).success).toBe(false);
+  test("validates separate shop phones without widening customer phone rules", () => {
+    expect(shopInputSchema.parse({ ...shop, phone: "+91 98765-43210", phone2: "022-12345678" })).toMatchObject({ phone: "9876543210", phone2: "2212345678" });
+    expect(shopInputSchema.parse({ ...shop, phone: "8123456789", phone2: "91234567" })).toMatchObject({ phone: "8123456789", phone2: "91234567" });
+    expect(shopInputSchema.safeParse({ ...shop, phone: "9876543210,8123456789" }).success).toBe(false);
+    expect(shopInputSchema.safeParse({ ...shop, phone: "9876543210", phone2: "9876543210" }).success).toBe(false);
+    expect(shopInputSchema.safeParse({ ...shop, phone: "123456" }).success).toBe(false);
+    expect(shopInputSchema.safeParse({ ...shop, phone: "letters" }).success).toBe(false);
     expect(customerCreateSchema.safeParse({ name: "Asha Rao", phone: "9876543210/8123456789" }).success).toBe(false);
     expect(customerCreateSchema.safeParse({ name: "Asha Rao", phone: "022-12345678" }).success).toBe(false);
   });
