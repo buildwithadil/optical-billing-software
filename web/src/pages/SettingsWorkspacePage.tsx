@@ -26,12 +26,12 @@ const sections: Array<{ id: Exclude<SettingsSection, "home">; label: string; pat
 function errorText(error: unknown): string { return error instanceof ApiError ? error.message : "Something went wrong. Please try again."; }
 
 function blankShop(): ShopInput {
-  return { name: "", legal_name: null, address: null, city: null, state: null, state_code: null, pincode: null, phone: null, email: null, gstin: null, tax_inclusive: true, upi_vpa: null, upi_payee_name: null, invoice_prefix: "SHOP", invoice_format: "{PREFIX}/{FY}/{SEQ4}", logo_data_url: null, invoice_accent: null, invoice_header: null, invoice_footer: null, invoice_terms: null, paper_format: "5X7", active: true };
+  return { name: "", legal_name: null, address: null, city: null, state: null, state_code: null, pincode: null, phone: null, phone2: null, email: null, gstin: null, tax_inclusive: true, upi_vpa: null, upi_payee_name: null, invoice_prefix: "SHOP", invoice_format: "{PREFIX}/{FY}/{SEQ4}", logo_data_url: null, invoice_accent: null, invoice_header: null, invoice_footer: null, invoice_terms: null, paper_format: "5X7", active: true };
 }
 
 function shopDraft(shop: Shop | null): ShopInput {
   if (!shop) return blankShop();
-  return { name: shop.name, legal_name: shop.legal_name, address: shop.address, city: shop.city, state: shop.state, state_code: shop.state_code, pincode: shop.pincode, phone: shop.phone, email: shop.email, gstin: shop.gstin, tax_inclusive: shop.tax_inclusive, upi_vpa: shop.upi_vpa, upi_payee_name: shop.upi_payee_name, invoice_prefix: shop.invoice_prefix, invoice_format: shop.invoice_format, logo_data_url: shop.logo_data_url, invoice_accent: shop.invoice_accent, invoice_header: shop.invoice_header, invoice_footer: shop.invoice_footer, invoice_terms: shop.invoice_terms, paper_format: shop.paper_format, active: shop.active };
+  return { name: shop.name, legal_name: shop.legal_name, address: shop.address, city: shop.city, state: shop.state, state_code: shop.state_code, pincode: shop.pincode, phone: shop.phone, phone2: shop.phone2 ?? null, email: shop.email, gstin: shop.gstin, tax_inclusive: shop.tax_inclusive, upi_vpa: shop.upi_vpa, upi_payee_name: shop.upi_payee_name, invoice_prefix: shop.invoice_prefix, invoice_format: shop.invoice_format, logo_data_url: shop.logo_data_url, invoice_accent: shop.invoice_accent, invoice_header: shop.invoice_header, invoice_footer: shop.invoice_footer, invoice_terms: shop.invoice_terms, paper_format: shop.paper_format, active: shop.active };
 }
 
 async function resizeLogo(file: File): Promise<string> {
@@ -111,7 +111,7 @@ function ShopsSection({ shops, onChange, notify, onDirtyChange }: { shops: Shop[
         <Group title="Details" open>
           <Input {...validation.field("name")} label="Shop name" required maxLength={60} value={draft.name} onChange={(event) => update("name", event.target.value)} />
           <Input {...validation.field("legal_name")} label="Legal name" maxLength={60} value={draft.legal_name ?? ""} onChange={(event) => update("legal_name", event.target.value || null)} />
-           <Input {...validation.field("phone")} label="Phone" phone inputMode="tel" maxLength={81} value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} />
+           <div className="grid gap-4 sm:grid-cols-2"><Input {...validation.field("phone")} label="Phone" phone inputMode="tel" maxLength={20} value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} /><Input {...validation.field("phone2")} label="Second phone (optional)" phone inputMode="tel" maxLength={20} value={draft.phone2 ?? ""} onChange={(event) => update("phone2", event.target.value || null)} /></div>
           <Input {...validation.field("email")} label="Email" type="email" maxLength={120} value={draft.email ?? ""} onChange={(event) => update("email", event.target.value || null)} />
           <Textarea {...validation.field("address")} label="Address" maxLength={250} value={draft.address ?? ""} onChange={(event) => update("address", event.target.value || null)} />
           <div className="grid gap-4 sm:grid-cols-2">{([ ["city", "City"], ["state", "State"], ["state_code", "State code"], ["pincode", "Pincode"] ] as const).map(([key, label]) => <Input key={key} {...validation.field(key)} label={label} inputMode={key === "state_code" || key === "pincode" ? "numeric" : "text"} maxLength={key === "state_code" ? 2 : key === "pincode" ? 6 : 120} value={draft[key] ?? ""} onChange={(event) => update(key, event.target.value || null)} />)}</div>
