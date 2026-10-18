@@ -42,7 +42,7 @@ export const shopPhoneSchema = z.string().trim().max(20).transform((value, ctx) 
   const compact = value.replace(/[ -]/gu, "");
   const normalized = normalizeShopPhone(value);
   const mobile = /^[6-9]\d{9}$/u.test(normalized);
-  const landline = /^0\d{8,12}$/u.test(compact) && /^\d{8,12}$/u.test(normalized);
+  const landline = /^\d{8,12}$/u.test(normalized);
   if (!mobile && !landline) {
     ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile or an 8–12 digit landline number" });
     return z.NEVER;
@@ -174,7 +174,7 @@ export const publicShopSchema = z.object({
   state: z.string().nullable(),
   state_code: z.string().nullable(),
   phone: z.string().nullable(),
-  phone2: optionalShopPhoneSchema,
+  phone2: z.string().nullable().optional(),
   gst_applied: z.boolean(),
   tax_inclusive: z.boolean(),
   upi_vpa: z.string().nullable(),
@@ -322,7 +322,7 @@ export const shopSchema = z.object({
   updated_at: z.string()
 });
 
-export const shopInputSchema = z.object({
+const shopInputFields = {
   name: nameSchema,
   legal_name: optionalField(nameSchema),
   address: optionalField(addressSchema),
@@ -331,7 +331,7 @@ export const shopInputSchema = z.object({
   state_code: optionalField(stateCodeSchema),
   pincode: optionalField(pincodeSchema),
   phone: optionalShopPhoneSchema,
-  phone2: z.string().nullable().optional(),
+  phone2: optionalShopPhoneSchema,
   email: optionalEmailSchema,
   gstin: optionalField(gstinSchema),
   tax_inclusive: z.boolean().default(true),
@@ -346,14 +346,16 @@ export const shopInputSchema = z.object({
   invoice_terms: optionalField(textSchema),
   paper_format: paperFormatSchema.default("5X7"),
   active: z.boolean().default(true)
-}).superRefine((input, ctx) => {
+};
+const shopInputBaseSchema = z.object(shopInputFields);
+export const shopInputSchema = shopInputBaseSchema.superRefine((input, ctx) => {
   if (input.phone && input.phone2 && input.phone === input.phone2) {
     ctx.addIssue({ code: "custom", path: ["phone2"], message: "Second phone must differ from Phone" });
   }
 });
 
 // Defaults must not materialize omitted PATCH fields.
-export const shopPatchSchema = shopInputSchema.partial().extend({
+export const shopPatchSchema = shopInputBaseSchema.partial().extend({
   id: z.string().uuid(),
   tax_inclusive: z.boolean().optional(),
   paper_format: paperFormatSchema.optional(),

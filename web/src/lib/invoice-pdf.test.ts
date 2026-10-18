@@ -142,8 +142,9 @@ describe("shared-model vector invoice PDF", () => {
       "Bill to", "Snapshot Customer", "8123456789", "customer@example.test", "Saved customer address", "Remark", "Saved remark", "Prescribed by", "Dr Rao",
        "Lens", "Legacy item name · Scalar lens label", "₹1,234.56", "Payments received", "advance", "UPI", "UTR", "9876", "refund", "− 100.00", "+2 more",
        "Paid", "540.00", "Balance due", "₹694.56", "Prescription", "SPH", "CYL", "AXIS", "ADD", "+1.25", "PD: 31 / 32 mm · Reading", "VA: R 6/6 · L 6/9",
-      "Saved Rx note", "Terms", "Saved terms", "Billed by Snapshot Staff", "Saved footer", "Thank you"
-    ]) expect(text).toContain(expected);
+       "Saved Rx note", "Terms", "Saved terms", "Billed by Snapshot Staff"
+     ]) expect(text).toContain(expected);
+     expect(text).not.toContain("Thank you");
     expect(text).not.toMatch(/HSN/iu);
     expect(pdf.output()).toContain("/FontFile2");
     expect(pdf.output()).toContain("/ToUnicode");
@@ -231,7 +232,7 @@ describe("shared-model vector invoice PDF", () => {
     expect(long.getNumberOfPages()).toBe(1);
     expect(long.internal.pageSize.getWidth()).toBeCloseTo(80 * 72 / 25.4, 8);
     expect(long.internal.pageSize.getHeight()).toBeGreaterThan(short.internal.pageSize.getHeight());
-    expect(pdfText(long)).toContain("Thank you");
+     expect(pdfText(long)).not.toContain("Thank you");
   });
 
   test("uses the invoice number as filename with every slash replaced", () => {

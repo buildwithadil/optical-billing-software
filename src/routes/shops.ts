@@ -54,7 +54,6 @@ function publicShop(row: ShopRow) {
     state_code: row.state_code,
     phone: row.phone,
     phone2: row.phone2,
-    phone2: row.phone2,
     gst_applied: Boolean(row.gstin?.trim()),
     tax_inclusive: row.tax_inclusive === 1,
     upi_vpa: row.upi_vpa,

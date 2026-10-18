@@ -494,11 +494,7 @@ class Layout {
   }
 
   private footerRows(model: InvoiceModel): PdfRow[] {
-    return [
-      { kind: "text", value: `Billed by ${model.billed_by ?? "Unknown"}`, align: "center" },
-      ...(model.footer ? [{ kind: "text", value: model.footer, align: "center", before: 0 } as PdfRow] : []),
-      { kind: "text", value: "Thank you", align: "center", size: this.fontSize, before: 5 }
-    ];
+    return [{ kind: "text", value: `Billed by ${model.billed_by ?? "Unknown"}`, align: "left" }];
   }
 
   private footerHeight(model: InvoiceModel): number {

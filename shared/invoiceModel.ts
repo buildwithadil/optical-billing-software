@@ -254,7 +254,6 @@ export interface InvoiceModel {
   totals: InvoiceTotalsModel;
   payments: InvoicePaymentsModel;
   terms: string | null;
-  footer: string | null;
   logo_ids: string[];
   billed_by: string | null;
   cancelled: boolean;
@@ -538,7 +537,6 @@ export function buildInvoiceModel(
     },
     payments: paymentsModel(payments),
     terms: textOrNull(shop.invoice_terms),
-    footer: textOrNull(shop.invoice_footer),
     logo_ids: [...(sale.logo_ids ?? [])],
     billed_by: textOrNull(shop.billed_by),
     cancelled,

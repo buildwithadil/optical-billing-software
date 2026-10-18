@@ -169,10 +169,9 @@ function InvoiceDocument({ model, brandLogos, className = "" }: InvoiceDocumentP
     <div className="invoice-last-page">
       <InvoiceClosing model={model} />
       {model.paper_format !== "THERMAL80" && logos.length ? <div className="invoice-brand-strip" aria-label="Invoice brand logos">{logos.map((logo) => <img key={logo.id} data-logo-id={logo.id} src={logo.data_url} alt={logo.name} />)}</div> : null}
-      <footer className="invoice-footer">
-         <div><p>Billed by {model.billed_by ?? "Unknown"}</p>{model.footer ? <p className="invoice-pre-wrap">{model.footer}</p> : null}</div>
-        <p className="invoice-thank-you">Thank you</p>
-      </footer>
+       <footer className="invoice-footer">
+         <p>Billed by {model.billed_by ?? "Unknown"}</p>
+       </footer>
     </div>
   </article>;
 }

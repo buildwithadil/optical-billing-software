@@ -125,7 +125,7 @@ function ShopsSection({ shops, onChange, notify, onDirtyChange }: { shops: Shop[
           <Select {...validation.field("paper_format")} label="Bill size" value={draft.paper_format} onChange={(event) => update("paper_format", event.target.value as ShopInput["paper_format"])}><option value="5X7">5 x 7 inches (portrait, default)</option><option value="A4">A4</option><option value="THERMAL80">Thermal 80 mm</option></Select>
           <Input {...validation.field("invoice_accent")} label="Accent" type="color" value={draft.invoice_accent ?? "#0f766e"} onChange={(event) => update("invoice_accent", event.target.value)} />
         </div>
-        {([ ["invoice_header", "Header"], ["invoice_footer", "Footer"], ["invoice_terms", "Terms"] ] as const).map(([key, label]) => <Textarea key={key} {...validation.field(key)} label={label} maxLength={120} value={draft[key] ?? ""} onChange={(event) => update(key, event.target.value || null)} />)}
+         {([ ["invoice_header", "Header"], ["invoice_terms", "Terms"] ] as const).map(([key, label]) => <Textarea key={key} {...validation.field(key)} label={label} maxLength={120} value={draft[key] ?? ""} onChange={(event) => update(key, event.target.value || null)} />)}
         <div data-validation-field="logo_data_url" tabIndex={-1} onBlur={validation.field("logo_data_url").onBlur}><LogoPicker value={draft.logo_data_url} onBusyChange={setLogoBusy} onChange={(value) => update("logo_data_url", value)} />{validation.errors.logo_data_url ? <p className="text-sm text-danger">{validation.errors.logo_data_url}</p> : null}</div>
       </Group></div></fieldset>
       {error ? <p className="border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert">{error}</p> : null}

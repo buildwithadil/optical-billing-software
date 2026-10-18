@@ -146,7 +146,7 @@
   .invoice-page[data-paper-format="THERMAL80"] { width: 80mm; min-height: 0; padding: 4mm; }
 
   .invoice-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 16px; border-bottom: 1px solid var(--invoice-accent, rgb(var(--accent))); padding-bottom: 9px; }
-  .invoice-shop-identity { display: flex; min-width: 0; gap: 9px; }
+  .invoice-shop-identity { display: flex; min-width: 0; gap: 9px; overflow-wrap: anywhere; }
   .invoice-logo { width: 14mm; height: 14mm; flex: 0 0 auto; object-fit: contain; }
   .invoice-shop-name { margin: 0; color: black; font-family: var(--font-display); font-size: 15pt; font-weight: 700; line-height: 1.05; }
   .invoice-heading-block { min-width: 33%; text-align: right; }
@@ -201,9 +201,8 @@
   .invoice-prescription p { margin: 5px 0 0; color: black; opacity: .68; }
   .invoice-brand-strip { display: flex; justify-content: center; align-items: center; gap: 5mm; margin-top: 12px; padding-top: 8px; border-top: 1px solid rgb(var(--rule)); break-inside: avoid; page-break-inside: avoid; }
   .invoice-brand-strip img { width: 9mm; height: 9mm; flex: 0 0 9mm; object-fit: contain; }
-  .invoice-footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; border-top: 1px solid rgb(0 0 0 / .25); padding-top: 7px; color: black; opacity: .68; text-align: left; break-inside: avoid; page-break-inside: avoid; }
+  .invoice-footer { margin-top: 10px; border-top: 1px solid rgb(0 0 0 / .25); padding-top: 7px; color: black; opacity: .68; text-align: left; break-inside: avoid; page-break-inside: avoid; }
   .invoice-footer p { margin: 0; }
-  .invoice-thank-you { margin: 0 !important; align-self: end; color: black; opacity: 1; font-family: var(--font-display); font-weight: 700; text-align: right; }
   .invoice-watermark { position: absolute; top: 45%; left: 50%; z-index: 0; color: rgb(10 10 11 / 0.12); font-size: 42pt; font-weight: 900; letter-spacing: .12em; transform: translate(-50%, -50%) rotate(-24deg); pointer-events: none; }
   .invoice-page > *:not(.invoice-watermark) { position: relative; z-index: 1; }
 
