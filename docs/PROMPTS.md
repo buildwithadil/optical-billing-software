@@ -214,7 +214,7 @@ PHASE 7: Invoice. Re-read AGENT.md §11.
 
 Build:
 1. A print-optimised <Invoice/> component rendered from the SALE SNAPSHOT only (never live settings). Print CSS with @page size from the shop's paper_size: A4 and compact THERMAL80 layouts.
-2. Content exactly as AGENT.md §11: shop logo/name/address/phone; GSTIN, HSN and tax breakup ONLY when the sale has gst_applied; title "Invoice" or "Tax Invoice"; CANCELLED watermark when cancelled; invoice no + date (IST); customer; items; discount; round-off; total; payments received list; Paid and Balance due; prescription block when present; footer/terms; thank-you line.
+2. Content exactly as AGENT.md §11: shop logo/name/address/phone; GSTIN, HSN and tax breakup ONLY when the sale has gst_applied; title "Invoice" or "Tax Invoice"; CANCELLED watermark when cancelled; invoice no + date (IST); customer; items; discount; round-off; total; payments received list; Paid and Balance due; prescription block when present; billed-by footer/terms.
 3. Per-shop branding: logo, accent color, header/footer text.
 4. A /invoice/:saleId route and a "Print / Save PDF" button that calls window.print() with print CSS hiding all app chrome. A preview screen is shown after the sale is saved.
 5. WhatsApp share button: https://wa.me/<customer phone with country code 91 if 10 digits>?text=<short message with shop name, invoice no, total, paid, balance>.

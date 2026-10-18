@@ -16,6 +16,7 @@ const shop = {
   state_code: "27",
   pincode: "400001",
   phone: "9876543210",
+  phone2: "7447443049",
   email: "saved@example.test",
   gstin: "27ABCDE1234F1Z5",
   invoice_header: "Saved header",
@@ -93,6 +94,7 @@ describe("buildInvoiceModel", () => {
     const model = buildInvoiceModel(makeSale(), [payment(0)]);
 
     expect(model.title).toBe("Tax Invoice");
+    expect(model.header.phone).toBe("9876543210, 7447443049");
     expect(model.paper_format).toBe("5X7");
     expect(model.gstin).toBe("27ABCDE1234F1Z5");
     expect(model.columns.tax).toBe("GST %");
@@ -173,6 +175,13 @@ describe("buildInvoiceModel", () => {
 
     expect(model.header.invoice_date).toBe("19/10/2026");
     expect(model.delivery_date).toBe("02/11/2026");
+  });
+
+  test("omits the shop phone line when both saved numbers are empty", () => {
+    const sale = makeSale();
+    sale.shop_snapshot.phone = null;
+    sale.shop_snapshot.phone2 = null;
+    expect(buildInvoiceModel(sale, []).header.phone).toBeNull();
   });
 
   test("marks cancelled invoices and does not call them paid in full", () => {

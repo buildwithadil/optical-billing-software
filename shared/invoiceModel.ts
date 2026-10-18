@@ -15,6 +15,7 @@ export interface InvoiceShopSnapshot {
   state_code: string | null;
   pincode: string | null;
   phone: string | null;
+  phone2?: string | null;
   email: string | null;
   gstin: string | null;
   invoice_header: string | null;
@@ -253,7 +254,6 @@ export interface InvoiceModel {
   totals: InvoiceTotalsModel;
   payments: InvoicePaymentsModel;
   terms: string | null;
-  footer: string | null;
   logo_ids: string[];
   billed_by: string | null;
   cancelled: boolean;
@@ -334,6 +334,13 @@ function addressFor(shop: InvoiceShopSnapshot): string {
     .map((part) => textOrNull(part))
     .filter((part): part is string => part !== null)
     .join(", ");
+}
+
+function phoneLineFor(shop: InvoiceShopSnapshot): string | null {
+  const phones = [shop.phone, shop.phone2]
+    .map((value) => textOrNull(value))
+    .filter((value): value is string => value !== null);
+  return phones.length ? [...new Set(phones)].join(", ") : null;
 }
 
 function lensNameFor(item: InvoiceItemSnapshot): string | null {
@@ -476,7 +483,7 @@ export function buildInvoiceModel(
       shop_name: shop.name,
       legal_name: textOrNull(shop.legal_name),
       address: addressFor(shop),
-      phone: textOrNull(shop.phone),
+       phone: phoneLineFor(shop),
       email: textOrNull(shop.email),
       logo_data_url: textOrNull(shop.logo_data_url),
       note: textOrNull(shop.invoice_header),
@@ -530,7 +537,6 @@ export function buildInvoiceModel(
     },
     payments: paymentsModel(payments),
     terms: textOrNull(shop.invoice_terms),
-    footer: textOrNull(shop.invoice_footer),
     logo_ids: [...(sale.logo_ids ?? [])],
     billed_by: textOrNull(shop.billed_by),
     cancelled,

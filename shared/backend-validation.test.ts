@@ -184,10 +184,10 @@ describe("legacy-safe patch routes", () => {
     const db = database();
     const legacy = { id, name: "Shop 1", invoice_prefix: "old-prefix", invoice_format: "old", gstin: "invalid", phone: "bad", email: "invalid", invoice_accent: "invalid", logo_data_url: "invalid", active: 1, tax_inclusive: 1 };
     db.first.mockResolvedValue(legacy);
-    const res = await invoke(patchShop, db, "admin", { id, invoice_footer: "Thank you" });
+  const res = await invoke(patchShop, db, "admin", { id, invoice_footer: "Saved footer" });
     const update = db.statements.find((statement) => statement.sql.startsWith("UPDATE shops SET"));
     expect(update?.sql).toBe("UPDATE shops SET invoice_footer = ?, updated_at = ? WHERE id = ?");
-    expect(update?.values).toEqual(["Thank you", expect.any(String), id]);
+  expect(update?.values).toEqual(["Saved footer", expect.any(String), id]);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ name: "Shop 1", gstin: "invalid", email: "invalid" }));
   });
 

@@ -54,7 +54,7 @@ async function inspectPdf(bytes, sale, { onePage = false } = {}) {
         .replace(/[\uE071-\uE07A]/gu, (character) => String(character.codePointAt(0) - 0xE071))
         .replaceAll("\uEE55", "-");
       const compact = (value) => pdfText(value).replace(/\s+/gu, "").toLocaleLowerCase("en-IN");
-      const commonTerms = ["Invoice", sale.invoice_no, fixture.customer.name, ...sale.items.flatMap((item) => [item.category_name, item.lens_name ?? ""]), "Qty", "Total", "Balance due", total, "₹", "Thank you"];
+      const commonTerms = ["Invoice", sale.invoice_no, fixture.customer.name, ...sale.items.flatMap((item) => [item.category_name, item.lens_name ?? ""]), "Qty", "Total", "Balance due", total, "₹"];
       for (const term of commonTerms.filter(Boolean)) assert.ok(compact(content).includes(compact(term)), `PDF missing ${term}`);
       if (sale.gst_applied) {
         for (const term of ["Tax Invoice", fixture.gst.name, "Tax", "Prescription", "SPH", "CYL", "AXIS", "ADD", "Payments received", "UPI"]) assert.ok(compact(content).includes(compact(term)), `GST PDF missing ${term}`);

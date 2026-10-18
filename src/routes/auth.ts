@@ -47,6 +47,7 @@ interface ShopRow {
   state: string | null;
   state_code: string | null;
   phone: string | null;
+  phone2: string | null;
   gstin: string | null;
   tax_inclusive: number;
   upi_vpa: string | null;
@@ -187,6 +188,7 @@ function shopResponse(row: ShopRow) {
     state: row.state,
     state_code: row.state_code,
     phone: row.phone,
+    phone2: row.phone2,
     gst_applied: Boolean(row.gstin?.trim()),
     tax_inclusive: row.tax_inclusive === 1,
     upi_vpa: row.upi_vpa,
@@ -355,7 +357,7 @@ const me: Handler<Env> = async (req, res) => {
   const rows = user.role === "admin"
     ? await req.env.DB
         .prepare(
-          `SELECT id, name, address, city, state, state_code, phone, gstin, tax_inclusive, upi_vpa, upi_payee_name
+          `SELECT id, name, address, city, state, state_code, phone, phone2, gstin, tax_inclusive, upi_vpa, upi_payee_name
            FROM shops
            WHERE active = 1
            ORDER BY name COLLATE NOCASE LIMIT 200`
@@ -363,7 +365,7 @@ const me: Handler<Env> = async (req, res) => {
         .all<ShopRow>()
     : await req.env.DB
         .prepare(
-           `SELECT s.id, s.name, s.address, s.city, s.state_code, s.phone, s.gstin, s.tax_inclusive, s.state, s.upi_vpa, s.upi_payee_name
+           `SELECT s.id, s.name, s.address, s.city, s.state_code, s.phone, s.phone2, s.gstin, s.tax_inclusive, s.state, s.upi_vpa, s.upi_payee_name
            FROM shops AS s
            INNER JOIN user_shops AS us ON us.shop_id = s.id
            WHERE us.user_id = ? AND s.active = 1

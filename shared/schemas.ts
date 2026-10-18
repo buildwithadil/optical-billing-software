@@ -30,29 +30,24 @@ const optionalField = <S extends z.ZodType>(schema: S) => z.union([
   schema, z.string().trim().length(0).transform(() => null)
 ]).nullable().optional();
 export const optionalPhoneSchema = optionalField(phoneSchema);
-/** Shops may print one or two mobile or STD-coded landline numbers; customers stay mobile-only. */
-export const shopPhoneSchema = z.string().trim().max(81).transform((value, ctx) => {
-  const parts = value.split(/[,/]/u).map((part) => part.trim());
-  if (parts.length > 2) {
-    ctx.addIssue({ code: "custom", message: "Enter one or two phone numbers" });
+/** A shop contact is one mobile or one STD-coded landline; customers stay mobile-only. */
+export function normalizeShopPhone(value: string): string {
+  const compact = value.trim().replace(/[ -]/gu, "");
+  if (/^\+91\d{10}$/u.test(compact)) return compact.slice(3);
+  if (/^91\d{10}$/u.test(compact)) return compact.slice(2);
+  if (/^0\d{8,12}$/u.test(compact)) return compact.slice(1);
+  return compact;
+}
+export const shopPhoneSchema = z.string().trim().max(20).transform((value, ctx) => {
+  const compact = value.replace(/[ -]/gu, "");
+  const normalized = normalizeShopPhone(value);
+  const mobile = /^[6-9]\d{9}$/u.test(normalized);
+  const landline = /^\d{8,12}$/u.test(normalized);
+  if (!mobile && !landline) {
+    ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile or an 8–12 digit landline number" });
     return z.NEVER;
   }
-
-  const normalized: string[] = [];
-  for (const part of parts) {
-    const compact = part.replace(/[ -]/gu, "");
-    const mobile = phoneSchema.safeParse(part);
-    if (mobile.success) {
-      normalized.push(mobile.data);
-      continue;
-    }
-    if (!/^0\d{7,11}$/u.test(compact)) {
-      ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile or an 8–12 digit STD-coded landline" });
-      return z.NEVER;
-    }
-    normalized.push(compact);
-  }
-  return normalized.join(",");
+  return normalized;
 });
 export const optionalShopPhoneSchema = optionalField(shopPhoneSchema);
 export const emailSchema = z.string().trim().max(120).email("Enter a valid email address");
@@ -179,6 +174,7 @@ export const publicShopSchema = z.object({
   state: z.string().nullable(),
   state_code: z.string().nullable(),
   phone: z.string().nullable(),
+  phone2: z.string().nullable().optional(),
   gst_applied: z.boolean(),
   tax_inclusive: z.boolean(),
   upi_vpa: z.string().nullable(),
@@ -307,6 +303,7 @@ export const shopSchema = z.object({
   state_code: z.string().nullable(),
   pincode: z.string().nullable(),
   phone: z.string().nullable(),
+  phone2: z.string().nullable().optional(),
   email: z.string().nullable(),
   gstin: z.string().nullable(),
   tax_inclusive: z.boolean(),
@@ -325,7 +322,7 @@ export const shopSchema = z.object({
   updated_at: z.string()
 });
 
-export const shopInputSchema = z.object({
+const shopInputFields = {
   name: nameSchema,
   legal_name: optionalField(nameSchema),
   address: optionalField(addressSchema),
@@ -334,6 +331,7 @@ export const shopInputSchema = z.object({
   state_code: optionalField(stateCodeSchema),
   pincode: optionalField(pincodeSchema),
   phone: optionalShopPhoneSchema,
+  phone2: optionalShopPhoneSchema,
   email: optionalEmailSchema,
   gstin: optionalField(gstinSchema),
   tax_inclusive: z.boolean().default(true),
@@ -348,10 +346,16 @@ export const shopInputSchema = z.object({
   invoice_terms: optionalField(textSchema),
   paper_format: paperFormatSchema.default("5X7"),
   active: z.boolean().default(true)
+};
+const shopInputBaseSchema = z.object(shopInputFields);
+export const shopInputSchema = shopInputBaseSchema.superRefine((input, ctx) => {
+  if (input.phone && input.phone2 && input.phone === input.phone2) {
+    ctx.addIssue({ code: "custom", path: ["phone2"], message: "Second phone must differ from Phone" });
+  }
 });
 
 // Defaults must not materialize omitted PATCH fields.
-export const shopPatchSchema = shopInputSchema.partial().extend({
+export const shopPatchSchema = shopInputBaseSchema.partial().extend({
   id: z.string().uuid(),
   tax_inclusive: z.boolean().optional(),
   paper_format: paperFormatSchema.optional(),
