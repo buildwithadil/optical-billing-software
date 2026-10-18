@@ -3,7 +3,6 @@ import { formatINR } from "../../../shared/money";
 import { formatAxis, formatRxValue } from "../../../shared/rx";
 import { bestContrastText } from "../../../shared/theme";
 import type { SaleResponse } from "../lib/sales";
-import { useTheme } from "../theme/ThemeProvider";
 import { Button } from "./ui";
 
 interface InvoiceProps {
@@ -70,7 +69,6 @@ function Section({ title, children, className = "" }: { title?: string; children
 }
 
 export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
-  const { theme } = useTheme();
   const shop = sale.shop_snapshot;
   const gst = sale.gst_applied;
   const interstate = Boolean(shop.state_code && sale.customer_snapshot.state_code && shop.state_code !== sale.customer_snapshot.state_code);
@@ -97,8 +95,9 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
       </div>
 
       <section className="invoice-phone-preview no-print" aria-label="Invoice phone preview">
-        <p className="text-sm text-muted">{shop.name}</p>
-        <h1 className="mt-1 font-display text-2xl font-bold">{sale.invoice_no}</h1>
+       <p className="text-sm text-muted">{shop.name}</p>
+         <h1 className="mt-1 font-display text-2xl font-bold">{sale.invoice_no}</h1>
+         <p className="mt-2 text-sm text-muted">Billed by: {sale.shop_snapshot.billed_by ?? "Unknown"}</p>
         <div className="mt-5 divide-y divide-rule border-y border-rule">{sale.items.map((item) => <div className="flex justify-between gap-4 py-4" key={item.id}><span><strong>{item.name}</strong><span className="mt-1 block text-sm text-muted">{item.qty} × {formatINR(item.unit_price_paise)}</span></span><strong>{formatINR(item.line_total_paise)}</strong></div>)}</div>
         <div className="mt-5 space-y-2 border-b border-rule pb-5 text-sm"><div className="flex justify-between"><span className="text-muted">Subtotal</span><span>{formatINR(sale.subtotal_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Discount</span><span>− {formatINR(sale.discount_paise)}</span></div><div className="flex justify-between text-lg font-bold"><span>Total</span><span>{formatINR(sale.total_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Balance due</span><span>{formatINR(sale.balance_paise)}</span></div></div>
         <div className="mt-5 flex gap-2"><Button variant="primary" type="button" onClick={() => window.print()}>Print / Save PDF</Button><Button variant="secondary" type="button" onClick={onNewSale}>New sale</Button></div>
@@ -120,7 +119,8 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
           <div className="invoice-heading-block">
             <p className="invoice-title">{gst ? "Tax Invoice" : "Invoice"}</p>
             {gst ? <p className="invoice-gstin">GSTIN: {shop.gstin}</p> : null}
-            {shop.invoice_header ? <p className="invoice-muted invoice-header-note">{shop.invoice_header}</p> : null}
+             {shop.invoice_header ? <p className="invoice-muted invoice-header-note">{shop.invoice_header}</p> : null}
+             <p className="invoice-muted">Billed by: {shop.billed_by ?? "Unknown"}</p>
           </div>
         </header>
 
@@ -162,7 +162,6 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
         <footer className="invoice-footer">
           {shop.invoice_terms ? <p className="invoice-terms">{shop.invoice_terms}</p> : null}
           {shop.invoice_footer ? <p>{shop.invoice_footer}</p> : null}
-          {theme.showInvoiceBranding ? <p>Billing by buildwithadil</p> : null}
           <p className="invoice-thank-you">Thank you</p>
         </footer>
       </article>

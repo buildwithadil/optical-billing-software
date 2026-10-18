@@ -41,4 +41,16 @@ describe("request query schemas", () => {
     expect(sale.success).toBe(true);
     if (sale.success) expect(sale.data.items[0].gst_rate_bp).toBe(0);
   });
+
+  test("accepts a sale without a prescription", () => {
+    const sale = saleCreateSchema.safeParse({
+      id: "00000000-0000-4000-8000-000000000001",
+      shop_id: "00000000-0000-4000-8000-000000000002",
+      customer_id: "00000000-0000-4000-8000-000000000003",
+      items: [{ category_name: "Lens", name: "Single vision lens", lens_name: "Clear", qty: 1, unit_price_paise: 1000 }],
+      discount: { type: "amount", amount_paise: 0 },
+      prescription_id: null
+    });
+    expect(sale.success).toBe(true);
+  });
 });
