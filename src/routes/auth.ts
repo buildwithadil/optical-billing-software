@@ -1,14 +1,13 @@
 import { BlazeError, Router } from "blazefw";
 import type { Handler } from "blazefw";
 import {
-  changePasswordInputSchema,
+  createChangePasswordInputSchema,
   loginInputSchema,
   setupInputSchema
 } from "../../shared/schemas";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { hashPassword, constantTimeEqualText, createRandomToken, sha256Hex, verifyPassword } from "../lib/crypto";
 import { parseJson, jsonMeta } from "../lib/http";
-import { passwordPolicyError } from "../lib/password-policy";
 import {
   getAuthenticatedUser,
   loadRequestSession,
@@ -213,11 +212,6 @@ const setup: Handler<Env> = async (req, res) => {
     throw new BlazeError(401, "Invalid setup token", { code: "INVALID_SETUP_TOKEN" });
   }
 
-  const passwordError = passwordPolicyError("admin", input.password);
-  if (passwordError) {
-    throw new BlazeError(422, passwordError, { code: "PASSWORD_POLICY" });
-  }
-
   const userId = crypto.randomUUID();
   const createdAt = nowIso();
   const passwordHash = await hashPassword(input.password);
@@ -389,13 +383,13 @@ const session: Handler<Env> = async (req, res) => {
   res.json({ user: current ? publicUser(current.user) : null });
 };
 
-const changePassword: Handler<Env> = async (req, res) => {
+export const changePassword: Handler<Env> = async (req, res) => {
   const user = getAuthenticatedUser(req);
   if (!user) {
     throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   }
 
-  const input = await parseJson(req, changePasswordInputSchema);
+  const input = await parseJson(req, createChangePasswordInputSchema(user.role));
   const row = await req.env.DB
     .prepare("SELECT password_hash FROM users WHERE id = ? AND active = 1")
     .bind(user.id)
@@ -403,11 +397,6 @@ const changePassword: Handler<Env> = async (req, res) => {
 
   if (!row || !(await verifyPassword(input.current_password, row.password_hash))) {
     throwInvalidCredentials();
-  }
-
-  const passwordError = passwordPolicyError(user.role, input.new_password);
-  if (passwordError) {
-    throw new BlazeError(422, passwordError, { code: "PASSWORD_POLICY" });
   }
 
   const changedAt = nowIso();

@@ -1,5 +1,7 @@
 import { BlazeError, Router } from "blazefw";
 import type { Handler } from "blazefw";
+import { auditQuerySchema } from "../../shared/schemas";
+import { parseQuery } from "../lib/http";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { getAuthenticatedUser } from "../lib/session";
 import type { Env } from "../types";
@@ -21,9 +23,9 @@ const listAudit: Handler<Env> = async (req, res) => {
   const user = getAuthenticatedUser(req);
   if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
 
-  const query = Object.fromEntries(req.query);
-  const limit = Math.min(25, Math.max(1, Number(query.limit ?? 25) || 25));
-  const offset = Math.max(0, Number(query.offset ?? 0) || 0);
+  const query = parseQuery(req, auditQuerySchema);
+  const limit = query.limit ?? 25;
+  const offset = query.offset ?? 0;
   const where = ["1 = 1"];
   const values: string[] = [];
   if (query.from) { where.push("a.at >= ?"); values.push(`${query.from}T00:00:00.000Z`); }

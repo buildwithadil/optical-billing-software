@@ -13,7 +13,7 @@ type SettingsSection = "home" | "shops" | "users" | "categories" | "branding" | 
 const sections: Array<{ id: Exclude<SettingsSection, "home">; label: string; path: string }> = [
   { id: "shops", label: "Shops", path: "/settings/shops" },
   { id: "users", label: "Users", path: "/settings/users" },
-  { id: "categories", label: "Categories", path: "/settings/categories" },
+  { id: "categories", label: "Categories & lenses", path: "/settings/categories" },
   { id: "branding", label: "Branding", path: "/settings/branding" },
   { id: "data", label: "Data & audit", path: "/settings/data-audit" }
 ];

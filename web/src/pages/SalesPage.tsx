@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, apiRequest } from "../lib/api";
 import { Badge, Button, EmptyState, Input, MoneyText, Page, SearchField, SegmentedControl, Skeleton } from "../components/ui";
+import { saleListQuerySchema } from "../../../shared/schemas";
+import { useSchemaForm } from "../hooks/useSchemaForm";
 
 interface SaleRow {
   id: string;
@@ -23,6 +25,7 @@ export function SalesPage() {
   const [status, setStatus] = useState<"all" | "Due" | "Paid">("all");
   const [date, setDate] = useState("");
   const activeShop = shops.find((shop) => shop.id === activeShopId);
+  const validation = useSchemaForm(saleListQuerySchema, { shop: activeShopId ?? undefined, q: query, from: date || undefined, to: date || undefined });
 
   return (
     <Page width="list" className="py-8 sm:py-10">
@@ -31,12 +34,12 @@ export function SalesPage() {
         <div className="flex items-center gap-4"><Link className="text-sm underline" to="/reports">Reports</Link><Button variant="primary" type="button" disabled={!activeShop} onClick={() => navigate("/sale/new")}>New sale</Button></div>
       </header>
       {!activeShop ? <EmptyState title="No shop available" description="An active assigned shop is required to view sales." /> : <>
-        <div className="mt-8 grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]">
-          <SearchField label="Search sales" placeholder="Invoice, customer or phone" value={query} maxLength={160} onChange={(event) => setQuery(event.target.value)} />
-          <Input label="Date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-        </div>
+        <form {...validation.formProps} className="mt-8 grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}>
+          <SearchField {...validation.field("q")} label="Search sales" placeholder="Invoice, customer or phone" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <Input {...validation.field("from")} label="Date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+        </form>
         <SegmentedControl className="mt-5 max-w-md" label="Payment status" value={status} options={[{ value: "all", label: "All" }, { value: "Due", label: "Due" }, { value: "Paid", label: "Paid" }]} onChange={setStatus} />
-        <SalesList key={JSON.stringify([activeShopId, query.trim(), status, date])} shopId={activeShop.id} query={query.trim()} status={status} date={date} />
+        {validation.valid ? <SalesList key={JSON.stringify([activeShopId, query.trim(), status, date])} shopId={activeShop.id} query={query.trim()} status={status} date={date} /> : null}
       </>}
     </Page>
   );
@@ -52,6 +55,7 @@ function SalesList({ shopId, query, status, date }: { shopId: string; query: str
 
   useEffect(() => {
     const controller = new AbortController();
+    if (!saleListQuerySchema.safeParse({ shop: shopId, q: query, from: date || undefined, to: date || undefined, cursor: cursor ?? undefined, limit: "25" }).success) { setLoading(false); return; }
     setLoading(true);
     setError(null);
     const timer = window.setTimeout(() => {

@@ -86,38 +86,6 @@ function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
   ];
 }
 
-export function rowToInput(row: ShopRow) {
-  return {
-    name: row.name,
-    legal_name: row.legal_name,
-    address: row.address,
-    city: row.city,
-    state: row.state,
-    state_code: row.state_code,
-    pincode: row.pincode,
-    phone: row.phone,
-    email: row.email,
-    gstin: row.gstin,
-    tax_inclusive: row.tax_inclusive === 1,
-    upi_vpa: row.upi_vpa,
-    upi_payee_name: row.upi_payee_name,
-    invoice_prefix: row.invoice_prefix,
-    invoice_format: row.invoice_format,
-    logo_data_url: row.logo_data_url,
-    invoice_accent: row.invoice_accent,
-    invoice_header: row.invoice_header,
-    invoice_footer: row.invoice_footer,
-    invoice_terms: row.invoice_terms,
-    paper_format: row.paper_format,
-    active: row.active === 1
-  };
-}
-
-export function mergeShopPatch(row: ShopRow, patch: ReturnType<typeof shopPatchSchema.parse>) {
-  const { id: _id, ...fields } = patch;
-  return shopInputSchema.parse({ ...rowToInput(row), ...fields });
-}
-
 const shopPatchColumns = [
   "name", "legal_name", "address", "city", "state", "state_code", "pincode", "phone", "email", "gstin",
   "tax_inclusive", "upi_vpa", "upi_payee_name", "invoice_prefix", "invoice_format", "logo_data_url",
@@ -125,7 +93,7 @@ const shopPatchColumns = [
 ] as const;
 
 export function shopPatchUpdate(patch: ReturnType<typeof shopPatchSchema.parse>) {
-  const fields = shopPatchColumns.filter((column) => column in patch);
+  const fields = shopPatchColumns.filter((column) => patch[column] !== undefined);
   const values = fields.map((column) => {
     const value = patch[column];
     if (column === "tax_inclusive" || column === "active") return value ? 1 : 0;
@@ -224,7 +192,7 @@ const createShop: Handler<Env> = async (req, res) => {
   res.status(201).json(row ? adminShop(row) : { id });
 };
 
-const patchShop: Handler<Env> = async (req, res) => {
+export const patchShop: Handler<Env> = async (req, res) => {
   const user = getAuthenticatedUser(req);
   if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const parsed = await parseJson(req, shopPatchSchema);
@@ -237,7 +205,6 @@ const patchShop: Handler<Env> = async (req, res) => {
   ).bind(parsed.id).first<ShopRow>();
   if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
 
-  const input = mergeShopPatch(existing, parsed);
   const at = new Date().toISOString();
   const activeChanged = parsed.active !== undefined && parsed.active !== (existing.active === 1);
   const updated = await shopPatchStatement(req.env, parsed.id, parsed, at, activeChanged && parsed.active === false).run();
@@ -250,7 +217,9 @@ const patchShop: Handler<Env> = async (req, res) => {
     action: activeChanged ? (parsed.active ? "shop.unarchive" : "shop.archive") : "shop.update",
     entity: "shops",
     entityId: parsed.id,
-    metadata: { name: input.name, invoicePrefix: input.invoice_prefix, gstEnabled: Boolean(input.gstin?.trim()), ...(activeChanged ? { previousActive: existing.active === 1, active: Boolean(parsed.active) } : {}) },
+    metadata: { name: parsed.name ?? existing.name, invoicePrefix: parsed.invoice_prefix ?? existing.invoice_prefix,
+      gstEnabled: Boolean((parsed.gstin === undefined ? existing.gstin : parsed.gstin)?.trim()),
+      ...(activeChanged ? { previousActive: existing.active === 1, active: Boolean(parsed.active) } : {}) },
     at
   }).run();
 

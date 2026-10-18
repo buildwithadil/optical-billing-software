@@ -6,7 +6,7 @@ import {
   customerPatchSchema,
   prescriptionInputSchema
 } from "../../shared/schemas";
-import { normalizePrescription, validatePrescription } from "../../shared/rx";
+import { normalizePrescription } from "../../shared/rx";
 import { paymentSummary } from "../../shared/payments";
 import { requireAuth } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
@@ -266,37 +266,29 @@ const getCustomer: Handler<Env> = async (req, res) => {
   });
 };
 
-const patchCustomer: Handler<Env> = async (req, res) => {
+export const patchCustomer: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const existing = await findCustomer(req.env, req.params.id);
   if (!existing) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
   const input = await parseJson(req, customerPatchSchema);
-  const next = {
-    name: input.name ?? existing.name,
-    phone: input.phone ?? existing.phone,
-    alt_phone: input.alt_phone === undefined ? existing.alt_phone : input.alt_phone,
-    email: input.email === undefined ? existing.email : input.email,
-    address: input.address === undefined ? existing.address : input.address,
-    state_code: input.state_code === undefined ? existing.state_code : input.state_code,
-    dob: input.dob === undefined ? existing.dob : input.dob,
-    notes: input.notes === undefined ? existing.notes : input.notes
-  };
+  const fields = (["name", "phone", "alt_phone", "email", "address", "state_code", "dob", "notes"] as const)
+    .filter((field) => input[field] !== undefined);
   const at = new Date().toISOString();
 
   await req.env.DB.batch([
     req.env.DB
       .prepare(
-        `UPDATE customers SET name = ?, phone = ?, alt_phone = ?, email = ?, address = ?, state_code = ?, dob = ?, notes = ?, updated_at = ?
+        `UPDATE customers SET ${fields.map((field) => `${field} = ?, `).join("")}updated_at = ?
          WHERE id = ?`
       )
-      .bind(next.name, next.phone, next.alt_phone ?? null, next.email ?? null, next.address ?? null, next.state_code ?? null, next.dob ?? null, next.notes ?? null, at, existing.id),
+      .bind(...fields.map((field) => input[field] ?? null), at, existing.id),
     auditStatement(req.env, {
       userId: actor.id,
       action: "customer.update",
       entity: "customers",
       entityId: existing.id,
-      metadata: { name: next.name, phone: next.phone },
+      metadata: { name: input.name ?? existing.name, phone: input.phone ?? existing.phone },
       at
     })
   ]);
@@ -330,14 +322,6 @@ const createPrescription: Handler<Env> = async (req, res) => {
   if (!customer) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
 
   const input = normalizePrescription(await parseJson(req, prescriptionInputSchema));
-  const validationErrors = validatePrescription(input);
-  if (Object.keys(validationErrors).length > 0) {
-    throw new BlazeError(422, "Prescription validation failed", {
-      code: "PRESCRIPTION_VALIDATION_ERROR",
-      fields: validationErrors
-    });
-  }
-
   const id = crypto.randomUUID();
   const at = new Date().toISOString();
   await req.env.DB.batch([

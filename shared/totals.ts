@@ -82,12 +82,13 @@ function discountAmount(discount: SaleDiscount, subtotal: number): number {
   if (discount.type === "amount") {
     assertNonNegativePaise(discount.amount_paise, "Discount");
     if (discount.amount_paise > MAX_MONEY_PAISE) throw new Error("Discount is too large");
-    return Math.min(discount.amount_paise, subtotal);
+    if (discount.amount_paise > subtotal) throw new Error("Discount cannot exceed the subtotal");
+    return discount.amount_paise;
   }
   if (!Number.isSafeInteger(discount.percent_bp) || discount.percent_bp < 0 || discount.percent_bp > 10000) {
     throw new Error("Discount percentage must be between 0 and 10000 basis points");
   }
-  return Math.min(roundHalfUpDivision(BigInt(subtotal) * BigInt(discount.percent_bp), 10000), subtotal);
+  return roundHalfUpDivision(BigInt(subtotal) * BigInt(discount.percent_bp), 10000);
 }
 
 export function calculateSaleTotals(options: TotalsOptions): SaleTotals {
@@ -97,6 +98,7 @@ export function calculateSaleTotals(options: TotalsOptions): SaleTotals {
     if (!line.category_name.trim()) throw new Error("Sale item categories are required");
     if (!Number.isSafeInteger(line.qty) || line.qty < 1 || line.qty > MAX_QUANTITY) throw new Error("Quantity must be between 1 and 99");
     assertNonNegativePaise(line.unit_price_paise, "Unit price");
+    if (line.unit_price_paise === 0) throw new Error("Unit price must be positive");
     if (line.unit_price_paise > MAX_UNIT_PRICE_PAISE) throw new Error("Unit price exceeds ₹10,00,00,000");
     if (!Number.isSafeInteger(line.gst_rate_bp) || line.gst_rate_bp < 0 || line.gst_rate_bp > MAX_GST_RATE_BP) throw new Error("GST rate must be between 0 and 5000 basis points");
     return { ...line, gross_paise: multiplyPaise(line.unit_price_paise, line.qty) };

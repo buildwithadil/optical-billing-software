@@ -3,14 +3,13 @@ import type { Handler } from "blazefw";
 import {
   userCreateSchema,
   userPatchSchema,
-  userResetPasswordSchema,
+  createUserResetPasswordSchema,
   userShopsSchema
 } from "../../shared/schemas";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
 import { hashPassword } from "../lib/crypto";
 import { parseJson } from "../lib/http";
-import { passwordPolicyError } from "../lib/password-policy";
 import { getAuthenticatedUser } from "../lib/session";
 import type { Role } from "../lib/session";
 import type { Env } from "../types";
@@ -102,9 +101,6 @@ const createUser: Handler<Env> = async (req, res) => {
   const existing = await req.env.DB.prepare("SELECT id FROM users WHERE username = ?").bind(input.username).first<{ id: string }>();
   if (existing) throw new BlazeError(409, "Username is already in use", { code: "USERNAME_TAKEN" });
 
-  const passwordError = passwordPolicyError(input.role, input.password);
-  if (passwordError) throw new BlazeError(422, passwordError, { code: "PASSWORD_POLICY" });
-
   const id = crypto.randomUUID();
   const at = new Date().toISOString();
   const passwordHash = await hashPassword(input.password);
@@ -131,7 +127,7 @@ const createUser: Handler<Env> = async (req, res) => {
   res.status(201).json(row ? adminUser(row, new Map([[id, shopIds]])) : { id });
 };
 
-const patchUser: Handler<Env> = async (req, res) => {
+export const patchUser: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const input = await parseJson(req, userPatchSchema);
@@ -140,13 +136,15 @@ const patchUser: Handler<Env> = async (req, res) => {
 
   const shopIds = await loadUserShopIds(req.env);
   const nextRole = input.role ?? existing.role;
-  requireShopkeeperAssignment(nextRole, shopIds.get(existing.id) ?? []);
+  if (input.role !== undefined) requireShopkeeperAssignment(input.role, shopIds.get(existing.id) ?? []);
   const name = input.name ?? existing.name;
   const active = input.active === undefined ? existing.active : input.active ? 1 : 0;
   const at = new Date().toISOString();
 
+  const fields = (["name", "role", "active"] as const).filter((field) => input[field] !== undefined);
+  const values = fields.map((field) => field === "active" ? (input.active ? 1 : 0) : input[field]);
   const statements: D1PreparedStatement[] = [
-    req.env.DB.prepare("UPDATE users SET name = ?, role = ?, active = ? WHERE id = ?").bind(name, nextRole, active, input.id),
+    ...(fields.length ? [req.env.DB.prepare(`UPDATE users SET ${fields.map((field) => `${field} = ?`).join(", ")} WHERE id = ?`).bind(...values, input.id)] : []),
     ...(active === 0 ? [req.env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(input.id)] : []),
     auditStatement(req.env, {
       userId: actor.id,
@@ -164,14 +162,12 @@ const patchUser: Handler<Env> = async (req, res) => {
   res.json(row ? adminUser(row, currentShopIds) : { id: input.id });
 };
 
-const resetPassword: Handler<Env> = async (req, res) => {
+export const resetPassword: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const user = await loadUser(req.env, req.params.id);
   if (!user) throw new BlazeError(404, "User not found", { code: "USER_NOT_FOUND" });
-  const input = await parseJson(req, userResetPasswordSchema);
-  const passwordError = passwordPolicyError(user.role, input.password);
-  if (passwordError) throw new BlazeError(422, passwordError, { code: "PASSWORD_POLICY" });
+  const input = await parseJson(req, createUserResetPasswordSchema(user.role));
 
   const at = new Date().toISOString();
   const passwordHash = await hashPassword(input.password);

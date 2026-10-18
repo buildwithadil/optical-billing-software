@@ -183,18 +183,10 @@ interface DateBoundary {
   operator: ">=" | "<=" | "<";
 }
 
-function parseDateBoundary(value: string, label: string, end: boolean): DateBoundary {
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
-  if (dateOnly) {
-    const year = Number(dateOnly[1]);
-    const month = Number(dateOnly[2]);
-    const day = Number(dateOnly[3]);
-    const calendarDate = new Date(Date.UTC(year, month - 1, day));
-    if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== day) {
-      throw new BlazeError(400, `Invalid ${label} date`, { code: "INVALID_DATE" });
-    }
+function parseDateBoundary(value: string, end: boolean): DateBoundary {
+  // Calendar/timestamp validity and range ordering are enforced by saleListQuerySchema.
+  if (value.length === 10) {
     const start = new Date(`${value}T00:00:00+05:30`);
-    if (Number.isNaN(start.getTime())) throw new BlazeError(400, `Invalid ${label} date`, { code: "INVALID_DATE" });
     if (end) {
       return { value: new Date(start.getTime() + 24 * 60 * 60 * 1000).toISOString(), operator: "<" };
     }
@@ -202,7 +194,6 @@ function parseDateBoundary(value: string, label: string, end: boolean): DateBoun
   }
 
   const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) throw new BlazeError(400, `Invalid ${label} date`, { code: "INVALID_DATE" });
   return { value: parsed.toISOString(), operator: end ? "<=" : ">=" };
 }
 
@@ -607,9 +598,8 @@ const listSales: Handler<Env> = async (req, res) => {
   const status = parsed.status ?? null;
   const fromValue = parsed.from ?? null;
   const toValue = parsed.to ?? null;
-  const from = fromValue ? parseDateBoundary(fromValue, "from", false) : null;
-  const to = toValue ? parseDateBoundary(toValue, "to", true) : null;
-  if (from && to && from.value > to.value) throw new BlazeError(400, "The date range is invalid", { code: "INVALID_DATE_RANGE" });
+  const from = fromValue ? parseDateBoundary(fromValue, false) : null;
+  const to = toValue ? parseDateBoundary(toValue, true) : null;
   const cursor = parsed.cursor ? decodeCursor(parsed.cursor) : null;
   const limit = parsed.limit ?? 25;
   const amount = limit + 1;

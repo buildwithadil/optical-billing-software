@@ -4,6 +4,8 @@ import { formatINR } from "../../../shared/money";
 import { ApiError, apiRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton } from "../components/ui";
+import { reportQuerySchema } from "../../../shared/schemas";
+import { useSchemaForm } from "../hooks/useSchemaForm";
 
 interface ReportRow { shop_id: string; shop_name: string; sale_count: number; total_billed_paise: number; cash_received_paise: number; upi_received_paise: number; refunds_paise: number; dues_collected_paise: number; balance_due_paise: number; }
 interface ReportResponse { from: string; to: string; shops: ReportRow[]; totals: Omit<ReportRow, "shop_id" | "shop_name">; }
@@ -16,7 +18,8 @@ export function ReportsPage() {
   const [range, setRange] = useState(() => ({ from: todayIst(), to: todayIst(), revision: 0 }));
   const activeShop = shops.find((shop) => shop.id === activeShopId);
   const dayOnly = user?.role === "shopkeeper";
-  useEffect(() => { setRange((current) => ({ from, to: dayOnly ? from : to, revision: current.revision + 1 })); }, [from, to, dayOnly, activeShopId]);
+  const validation = useSchemaForm(reportQuerySchema, { shop: activeShopId ?? undefined, from, to: dayOnly ? from : to });
+  useEffect(() => { const parsed = reportQuerySchema.safeParse({ shop: activeShopId ?? undefined, from, to: dayOnly ? from : to }); if (parsed.success) setRange((current) => ({ from: parsed.data.from!, to: parsed.data.to!, revision: current.revision + 1 })); }, [from, to, dayOnly, activeShopId]);
 
   return (
     <Page width="list" className="py-8 sm:py-10">
@@ -25,11 +28,11 @@ export function ReportsPage() {
         <Link className="text-sm underline" to="/sales">View sales</Link>
       </header>
       {!activeShop ? <EmptyState title="No shop available" description="An active assigned shop is required to view reports." /> : <>
-        <div className="mt-8 grid gap-4 border-y border-rule py-5 sm:grid-cols-2">
-          <Input label={dayOnly ? "Date" : "From"} type="date" required max={dayOnly ? undefined : to} value={from} onChange={(event) => setFrom(event.target.value)} />
-          {!dayOnly ? <Input label="To" type="date" required min={from} value={to} onChange={(event) => setTo(event.target.value)} /> : null}
-        </div>
-        <ReportResults key={JSON.stringify([activeShopId, range])} shopId={activeShop.id} from={range.from} to={dayOnly ? range.from : range.to} />
+        <form {...validation.formProps} className="mt-8 grid gap-4 border-y border-rule py-5 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}>
+          <Input {...validation.field("from")} label={dayOnly ? "Date" : "From"} type="date" required max={dayOnly ? undefined : to || undefined} value={from} onChange={(event) => setFrom(event.target.value)} />
+          {!dayOnly ? <Input {...validation.field("to")} label="To" type="date" required min={from || undefined} value={to} onChange={(event) => setTo(event.target.value)} /> : null}
+        </form>
+        {validation.valid ? <ReportResults key={JSON.stringify([activeShopId, range])} shopId={activeShop.id} from={range.from} to={dayOnly ? range.from : range.to} /> : null}
       </>}
     </Page>
   );

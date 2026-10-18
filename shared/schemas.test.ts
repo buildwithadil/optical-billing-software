@@ -5,7 +5,7 @@ import { MAX_MONEY_PAISE } from "./money";
 describe("request query schemas", () => {
   test("bounds pagination and search input", () => {
     expect(customerListQuerySchema.safeParse({ limit: "101" }).success).toBe(false);
-    expect(customerListQuerySchema.safeParse({ q: "x".repeat(161) }).success).toBe(false);
+    expect(customerListQuerySchema.safeParse({ q: "x".repeat(61) }).success).toBe(false);
     expect(saleListQuerySchema.safeParse({ status: "pending" }).success).toBe(false);
     expect(saleListQuerySchema.safeParse({ unexpected: "value" }).success).toBe(false);
   });
@@ -24,7 +24,7 @@ describe("request query schemas", () => {
   });
 
   test("bounds item quantity and unit price", () => {
-    const base = { category_name: "Frame", qty: 1, unit_price_paise: 0, gst_rate_bp: 0 };
+    const base = { category_name: "Frame", qty: 1, unit_price_paise: 1, gst_rate_bp: 0 };
     expect(saleItemInputSchema.safeParse({ ...base, qty: 99 }).success).toBe(true);
     expect(saleItemInputSchema.safeParse({ ...base, qty: 100 }).success).toBe(false);
     expect(saleItemInputSchema.safeParse({ ...base, unit_price_paise: 100_000_000_001 }).success).toBe(false);
@@ -37,7 +37,7 @@ describe("request query schemas", () => {
       shop_id: "00000000-0000-4000-8000-000000000002",
       customer_id: "00000000-0000-4000-8000-000000000003",
       items: Array.from({ length: 100 }, () => item),
-      discount: { type: "amount", amount_paise: MAX_MONEY_PAISE },
+      discount: { type: "amount", amount_paise: 0 },
       first_payment: { id: "00000000-0000-4000-8000-000000000004", method: "cash", amount_paise: MAX_MONEY_PAISE }
     });
     expect(sale.success).toBe(true);

@@ -27,7 +27,7 @@ export async function parseJson<S extends z.ZodType>(
     payload = JSON.parse(new TextDecoder().decode(body)) as unknown;
   } catch (error) {
     if (error instanceof BlazeError) throw error;
-    throw new BlazeError(400, "Invalid JSON body", { code: "INVALID_JSON" });
+    throw new BlazeError(422, "Invalid JSON body", { code: "VALIDATION", fields: { body: "Enter a valid JSON body" } });
   }
 
   const result = schema.safeParse(payload);
@@ -40,7 +40,7 @@ export async function parseJson<S extends z.ZodType>(
     }
 
     throw new BlazeError(422, "Validation failed", {
-      code: "VALIDATION_ERROR",
+      code: "VALIDATION",
       fields
     });
   }
@@ -59,7 +59,7 @@ export function parseQuery<S extends z.ZodType>(
       const field = issue.path.length > 0 ? issue.path.join(".") : "query";
       fields[field] ??= issue.message;
     }
-    throw new BlazeError(400, "Invalid query", { code: "INVALID_QUERY", fields });
+    throw new BlazeError(422, "Validation failed", { code: "VALIDATION", fields });
   }
   return result.data;
 }
