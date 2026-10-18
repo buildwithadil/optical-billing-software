@@ -1,28 +1,142 @@
 import { z } from "zod";
-import { prescriptionInputSchema } from "./rx";
 import { hasAccessibleAccent, hasThemeAccentContrast, isDangerHue } from "./theme";
 import { MAX_GST_RATE_BP, MAX_MONEY_PAISE, MAX_QUANTITY, MAX_SALE_ITEMS, MAX_UNIT_PRICE_PAISE } from "./money";
+import { paperFormatSchema } from "./paper-format";
 
-export { prescriptionInputSchema } from "./rx";
+// Input rules live here so the Worker and forms use the same validation.
+// Response schemas below deliberately describe stored data without these rules.
+export const nameSchema = z.string().trim().min(2).max(60)
+  .regex(/^[a-zA-Z .'-]+$/u, "Use letters, spaces, periods, apostrophes, or hyphens")
+  .refine((value) => /[a-zA-Z]/u.test(value), "Enter a name containing letters");
+export const usernameSchema = z.string().trim().min(3).max(32)
+  .regex(/^[a-z0-9._-]+$/u, "Use lowercase letters, digits, periods, underscores, or hyphens");
+export const textSchema = z.string().trim().max(120);
+export const addressSchema = z.string().trim().max(250);
+export const notesSchema = z.string().trim().max(500);
+export const catalogNameSchema = z.string().trim().min(2).max(40);
+export const appNameSchema = z.string().trim().min(2).max(40);
 
-export const usernameSchema = z.string().trim().min(1).max(64);
+export function normalizePhone(value: string): string {
+  const compact = value.trim().replace(/[ -]/gu, "");
+  if (/^\+91\d{10}$/u.test(compact)) return compact.slice(3);
+  if (/^91\d{10}$/u.test(compact)) return compact.slice(2);
+  if (/^0\d{10}$/u.test(compact)) return compact.slice(1);
+  return compact;
+}
+
+export const phoneSchema = z.string().trim().max(40).transform(normalizePhone)
+  .pipe(z.string().regex(/^[6-9]\d{9}$/u, "Enter a 10-digit mobile number"));
+const optionalField = <S extends z.ZodType>(schema: S) => z.union([
+  schema, z.string().trim().length(0).transform(() => null)
+]).nullable().optional();
+export const optionalPhoneSchema = optionalField(phoneSchema);
+export const emailSchema = z.string().trim().max(120).email("Enter a valid email address");
+export const optionalEmailSchema = optionalField(emailSchema);
+export const gstinSchema = z.string().trim().toUpperCase()
+  .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/u, "Enter a valid 15-character GSTIN");
+export const stateCodeSchema = z.string().trim().regex(/^\d{2}$/u, "Use a two-digit state code");
+export const pincodeSchema = z.string().trim().regex(/^[1-9]\d{5}$/u, "Use a six-digit pincode not starting with zero");
+export const upiVpaSchema = textSchema.regex(/^[a-zA-Z0-9._-]+@[a-zA-Z0-9]+(?:[.-][a-zA-Z0-9]+)*$/u, "Use a UPI ID such as name@handle");
+export const invoicePrefixSchema = z.string().trim().toUpperCase().min(2).max(10)
+  .regex(/^[A-Z0-9]+$/u, "Use 2–10 uppercase letters or digits");
+export const upiRefSchema = z.string().trim().min(4).max(12)
+  .regex(/^[a-zA-Z0-9]+$/u, "Use 4–12 letters or digits");
+export const reasonSchema = notesSchema.min(3, "Enter a reason of at least 3 characters");
+export const searchTextSchema = z.string().trim().max(60);
+
+export function isRealDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || value.startsWith("0000")) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function todayDateIST(): string {
+  return new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+export const dateSchema = z.string().refine(isRealDate, "Enter a real date in YYYY-MM-DD format");
+export const nonFutureDateSchema = dateSchema.refine((value) => value <= todayDateIST(), "Date cannot be in the future");
+export const dobSchema = nonFutureDateSchema;
+// Sales historically accept either calendar days (IST) or ISO timestamps.
+export const dateFilterSchema = z.union([
+  dateSchema,
+  z.iso.datetime({ offset: true }).refine((value) => isRealDate(value.slice(0, 10)), "Enter a real date")
+]);
+
+function dateRangeOrder(input: { from?: string; to?: string }, ctx: z.RefinementCtx): void {
+  if (!input.from || !input.to) return;
+  const from = Date.parse(input.from.length === 10 ? `${input.from}T00:00:00+05:30` : input.from);
+  const to = Date.parse(input.to.length === 10 ? `${input.to}T23:59:59.999+05:30` : input.to);
+  if (from > to) ctx.addIssue({ code: "custom", path: ["to"], message: "To date must be on or after from date" });
+}
+
+function decimalTextSchema(maximum: number, label: string) {
+  return z.string().trim().max(32)
+    .regex(/^\d+(?:\.\d{1,2})?$/u, `${label} must have at most two decimal places`)
+    .transform((value) => {
+      const [whole, fraction = ""] = value.split(".");
+      return Number(BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0")));
+    })
+    .pipe(z.number().int().min(0).max(maximum, `${label} exceeds the supported limit`));
+}
+
+/** Parses plain decimal rupees to integer paise; zero is allowed for discounts/advances. */
+export const rupeeTextSchema = decimalTextSchema(MAX_MONEY_PAISE, "Amount");
+export const positiveRupeeTextSchema = rupeeTextSchema.refine((value) => value > 0, "Amount must be positive");
+export const unitPriceTextSchema = positiveRupeeTextSchema.refine((value) => value <= MAX_UNIT_PRICE_PAISE, "Unit price exceeds ₹10,00,00,000");
+/** Parses a 0–50 decimal percentage to integer basis points. */
+export const gstPercentTextSchema = decimalTextSchema(MAX_GST_RATE_BP, "GST percentage");
+export const discountPercentTextSchema = decimalTextSchema(10000, "Discount percentage");
+export const moneyPaiseSchema = z.number().int().min(0).max(MAX_MONEY_PAISE);
+export const positiveMoneyPaiseSchema = moneyPaiseSchema.positive();
+export const unitPricePaiseSchema = z.number().int().positive().max(MAX_UNIT_PRICE_PAISE);
+export const quantitySchema = z.number().int().min(1).max(MAX_QUANTITY);
+export const gstRateBpSchema = z.number().int().min(0).max(MAX_GST_RATE_BP);
+
+export const roleSchema = z.enum(["admin", "shopkeeper"]);
+export type PasswordRole = z.infer<typeof roleSchema>;
+// Existing credentials are checked for presence only, never against a new-password policy.
+const existingPasswordSchema = z.string().min(1).max(256);
+export function passwordSchemaForRole(role: PasswordRole) {
+  return z.string().min(role === "admin" ? 10 : 6, role === "admin"
+    ? "Admin passwords must be at least 10 characters"
+    : "Shopkeeper passwords or PINs must be at least 6 characters or digits").max(256);
+}
+
+function confirmPassword(password: string, confirmation: string, ctx: z.RefinementCtx): void {
+  if (password !== confirmation) ctx.addIssue({ code: "custom", path: ["confirm_password"], message: "Passwords must match" });
+}
+
+/** Reset form/body: { password, confirm_password }. Role comes from the target user. */
+export function createPasswordConfirmationSchema(role: PasswordRole) {
+  return z.object({ password: passwordSchemaForRole(role), confirm_password: existingPasswordSchema })
+    .strict().superRefine((input, ctx) => confirmPassword(input.password, input.confirm_password, ctx));
+}
+export const createUserResetPasswordSchema = createPasswordConfirmationSchema;
+
+/** Change form/body: { current_password, new_password, confirm_password }. */
+export function createChangePasswordInputSchema(role: PasswordRole) {
+  return z.object({
+    current_password: existingPasswordSchema,
+    new_password: passwordSchemaForRole(role),
+    confirm_password: existingPasswordSchema
+  }).strict().superRefine((input, ctx) => confirmPassword(input.new_password, input.confirm_password, ctx));
+}
 
 export const loginInputSchema = z.object({
-  username: usernameSchema,
-  password: z.string().min(1).max(256)
+  username: z.string().trim().min(1).max(64),
+  password: existingPasswordSchema
 });
 
 export const setupInputSchema = z.object({
   username: usernameSchema,
-  name: z.string().trim().min(1).max(120),
-  password: z.string().min(1).max(256),
+  name: nameSchema,
+  password: passwordSchemaForRole("admin"),
   setup_token: z.string().min(1).max(256)
 });
 
-export const changePasswordInputSchema = z.object({
-  current_password: z.string().min(1).max(256),
-  new_password: z.string().min(1).max(256)
-});
+// Role-specific callers should use the factories above; these use the lowest role minimum.
+export const changePasswordInputSchema = createChangePasswordInputSchema("shopkeeper");
 
 export const publicUserSchema = z.object({
   id: z.string().uuid(),
@@ -63,7 +177,7 @@ export const authSessionResponseSchema = z.object({
 });
 
 export const themeSchema = z.object({
-  appName: z.string().min(1),
+  appName: z.string(),
   accent: z.string(),
   accentContrast: z.string(),
   radius: z.enum(["soft", "round"]),
@@ -93,23 +207,25 @@ export const defaultTheme: Theme = {
   logoDataUrl: null
 };
 
-const nullableText = (max: number) => z.string().trim().max(max).nullable().optional();
-
 export const hexColorSchema = z.string().regex(/^#[0-9a-f]{6}$/iu, "Use a six-digit hex colour");
-const accessibleInvoiceAccentSchema = hexColorSchema.refine(hasAccessibleAccent, {
+export const invoiceAccentSchema = hexColorSchema.refine(hasAccessibleAccent, {
   message: "Choose an invoice accent with readable contrast"
 });
 
+export const MAX_LOGO_DATA_URL_LENGTH = 150 * 1024;
 export const imageDataUrlSchema = z
   .string()
-  .max(150 * 1024, "Logo must be 150 KB or smaller")
-  .regex(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/]+=*$/iu, "Use a PNG, JPEG, or WebP data URL");
+  .max(MAX_LOGO_DATA_URL_LENGTH, "Logo data URL must be 150 KB or smaller")
+  .regex(/^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/]+={0,2}$/iu, "Use a PNG, JPEG, or WebP base64 data URL")
+  .refine((value) => value.slice(value.indexOf(",") + 1).length % 4 === 0, "Use valid base64 image data");
+
+export const themeAccentSchema = hexColorSchema
+  .refine((accent) => !isDangerHue(accent), "Red is reserved for warnings. Pick another color.")
+  .refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode");
 
 export const themeUpdateSchema = z.object({
-  appName: z.string().trim().min(1).max(120),
-  accent: hexColorSchema
-    .refine((accent) => !isDangerHue(accent), "Red is reserved for warnings. Pick another color.")
-    .refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode"),
+  appName: appNameSchema,
+  accent: themeAccentSchema,
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
@@ -117,10 +233,15 @@ export const themeUpdateSchema = z.object({
 });
 
 export const generalSettingsSchema = z.object({
-  appName: z.string().trim().min(1).max(120),
+  appName: z.string(),
   defaultTaxInclusive: z.boolean(),
-  invoiceDefaultFormat: z.string().trim().min(1).max(120),
-  invoiceDefaultPaperSize: z.enum(["A4", "THERMAL80"])
+  invoiceDefaultFormat: z.string(),
+  invoiceDefaultPaperFormat: paperFormatSchema
+});
+
+export const generalSettingsInputSchema = generalSettingsSchema.extend({
+  appName: appNameSchema,
+  invoiceDefaultFormat: textSchema.min(1)
 });
 
 export const shopSchema = z.object({
@@ -145,49 +266,43 @@ export const shopSchema = z.object({
   invoice_header: z.string().nullable(),
   invoice_footer: z.string().nullable(),
   invoice_terms: z.string().nullable(),
-  paper_size: z.enum(["A4", "THERMAL80"]),
+  paper_format: paperFormatSchema,
   active: z.boolean(),
   created_at: z.string(),
   updated_at: z.string()
 });
 
 export const shopInputSchema = z.object({
-  name: z.string().trim().min(1).max(160),
-  legal_name: nullableText(160),
-  address: nullableText(500),
-  city: nullableText(100),
-  state: nullableText(100),
-  state_code: nullableText(10),
-  pincode: nullableText(20),
-  phone: nullableText(40),
-  email: z.string().trim().email().max(160).nullable().optional(),
-  gstin: nullableText(32),
+  name: nameSchema,
+  legal_name: optionalField(nameSchema),
+  address: optionalField(addressSchema),
+  city: optionalField(textSchema),
+  state: optionalField(textSchema),
+  state_code: optionalField(stateCodeSchema),
+  pincode: optionalField(pincodeSchema),
+  phone: optionalPhoneSchema,
+  email: optionalEmailSchema,
+  gstin: optionalField(gstinSchema),
   tax_inclusive: z.boolean().default(true),
-  upi_vpa: nullableText(160),
-  upi_payee_name: nullableText(160),
-  invoice_prefix: z.string().trim().min(1).max(32),
-  invoice_format: z.string().trim().min(1).max(120),
+  upi_vpa: optionalField(upiVpaSchema),
+  upi_payee_name: optionalField(nameSchema),
+  invoice_prefix: invoicePrefixSchema,
+  invoice_format: textSchema.min(1),
   logo_data_url: imageDataUrlSchema.nullable().optional(),
-  invoice_accent: accessibleInvoiceAccentSchema.nullable().optional(),
-  invoice_header: nullableText(1000),
-  invoice_footer: nullableText(1000),
-  invoice_terms: nullableText(2000),
-  paper_size: z.enum(["A4", "THERMAL80"]).default("A4"),
+  invoice_accent: invoiceAccentSchema.nullable().optional(),
+  invoice_header: optionalField(textSchema),
+  invoice_footer: optionalField(textSchema),
+  invoice_terms: optionalField(textSchema),
+  paper_format: paperFormatSchema.default("5X7"),
   active: z.boolean().default(true)
 });
 
-export const shopPatchSchema = z.object({
+// Defaults must not materialize omitted PATCH fields.
+export const shopPatchSchema = shopInputSchema.partial().extend({
   id: z.string().uuid(),
-  name: z.string().trim().min(1).max(160).optional(),
-  legal_name: nullableText(160), address: nullableText(500), city: nullableText(100), state: nullableText(100),
-  state_code: nullableText(10), pincode: nullableText(20), phone: nullableText(40),
-  email: z.string().trim().email().max(160).nullable().optional(), gstin: nullableText(32),
-  tax_inclusive: z.boolean().optional(), upi_vpa: nullableText(160), upi_payee_name: nullableText(160),
-  invoice_prefix: z.string().trim().min(1).max(32).optional(),
-  invoice_format: z.string().trim().min(1).max(120).optional(),
-  logo_data_url: imageDataUrlSchema.nullable().optional(), invoice_accent: accessibleInvoiceAccentSchema.nullable().optional(),
-  invoice_header: nullableText(1000), invoice_footer: nullableText(1000), invoice_terms: nullableText(2000),
-  paper_size: z.enum(["A4", "THERMAL80"]).optional(), active: z.boolean().optional()
+  tax_inclusive: z.boolean().optional(),
+  paper_format: paperFormatSchema.optional(),
+  active: z.boolean().optional()
 }).strict();
 
 export const adminUserSchema = z.object({
@@ -203,22 +318,25 @@ export const adminUserSchema = z.object({
 
 export const userCreateSchema = z.object({
   username: usernameSchema,
-  name: z.string().trim().min(1).max(120),
-  role: z.enum(["admin", "shopkeeper"]),
-  password: z.string().min(1).max(256),
+  name: nameSchema,
+  role: roleSchema,
+  password: existingPasswordSchema,
   shop_ids: z.array(z.string().uuid()).max(100).default([])
+}).superRefine((input, ctx) => {
+  const result = passwordSchemaForRole(input.role).safeParse(input.password);
+  if (!result.success) {
+    for (const issue of result.error.issues) ctx.addIssue({ code: "custom", path: ["password"], message: issue.message });
+  }
 });
 
 export const userPatchSchema = z.object({
   id: z.string().uuid(),
-  name: z.string().trim().min(1).max(120).optional(),
+  name: nameSchema.optional(),
   role: z.enum(["admin", "shopkeeper"]).optional(),
   active: z.boolean().optional()
 });
 
-export const userResetPasswordSchema = z.object({
-  password: z.string().min(1).max(256)
-});
+export const userResetPasswordSchema = createUserResetPasswordSchema("shopkeeper");
 
 export const userShopsSchema = z.object({
   shop_ids: z.array(z.string().uuid()).max(100)
@@ -227,25 +345,50 @@ export const userShopsSchema = z.object({
 export const categorySchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]),
+  requires_rx: z.boolean(),
   sort_order: z.number().int(),
   active: z.boolean()
 });
 
 export const categoryInputSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  sort_order: z.number().int().min(-100000).max(100000).default(0),
-  active: z.boolean().default(true)
+  name: catalogNameSchema,
+  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]).optional(),
+  requires_rx: z.boolean().optional(),
+  sort_order: z.number().int().min(-100000).max(100000).optional(),
+  active: z.boolean().optional()
 }).strict();
 
 export const categoryPatchSchema = z.object({
   id: z.string().uuid(),
-  name: z.string().trim().min(1).max(120).optional(),
+  name: catalogNameSchema.optional(),
+  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]).optional(),
+  requires_rx: z.boolean().optional(),
   sort_order: z.number().int().min(-100000).max(100000).optional(),
   active: z.boolean().optional()
 }).strict();
 
 export const categoryListQuerySchema = z.object({
-  include_inactive: z.enum(["0", "1"]).optional()
+  include_inactive: z.enum(["0", "1"]).optional(),
+  all: z.enum(["0", "1"]).optional()
+}).strict();
+
+export const lensNameSchema = catalogNameSchema;
+
+export const lensNameInputSchema = z.object({
+  name: lensNameSchema
+}).strict();
+
+export const lensNamePatchSchema = z.object({
+  id: z.string().uuid(),
+  name: lensNameSchema.optional(),
+  sort_order: z.number().int().min(-100000).max(100000).optional(),
+  active: z.boolean().optional()
+}).strict();
+
+export const lensNameListQuerySchema = z.object({
+  include_inactive: z.enum(["0", "1"]).optional(),
+  all: z.enum(["0", "1"]).optional()
 }).strict();
 
 export const customerSchema = z.object({
@@ -263,19 +406,61 @@ export const customerSchema = z.object({
 });
 
 export const customerCreateSchema = z.object({
-  name: z.string().trim().min(1).max(160),
-  phone: z.string().trim().min(1).max(40),
-  alt_phone: nullableText(40),
-  email: z.string().trim().email().max(160).nullable().optional(),
-  address: nullableText(500),
-  state_code: nullableText(10),
-  dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable().optional(),
-  notes: nullableText(2000)
+  name: nameSchema,
+  phone: phoneSchema,
+  alt_phone: optionalPhoneSchema,
+  email: optionalEmailSchema,
+  address: optionalField(addressSchema),
+  state_code: optionalField(stateCodeSchema),
+  dob: optionalField(dobSchema),
+  notes: optionalField(notesSchema)
 });
 
 export const customerPatchSchema = customerCreateSchema.partial();
 
-export const prescriptionResponseSchema = prescriptionInputSchema.extend({
+function rxQuarterSchema(label: string, min: number, max: number) {
+  return z.number().finite().min(min, `${label} must be between ${min} and ${max}`)
+    .max(max, `${label} must be between ${min} and ${max}`)
+    .refine((value) => Number.isInteger(value * 4), `${label} must use 0.25 steps`);
+}
+
+export const rxSphSchema = rxQuarterSchema("SPH", -20, 20);
+export const rxCylSchema = rxQuarterSchema("CYL", -10, 10);
+export const rxAddSchema = rxQuarterSchema("ADD", 0, 4);
+export const rxAxisSchema = z.number().int("AXIS must be a whole number from 0 to 180").min(0).max(180);
+export const rxPdSchema = z.number().finite().min(20, "PD must be between 20 and 80 mm").max(80, "PD must be between 20 and 80 mm");
+
+export const prescriptionInputSchema = z.object({
+  rx_date: nonFutureDateSchema,
+  r_sph: rxSphSchema, r_cyl: rxCylSchema, r_axis: rxAxisSchema.nullable().optional(), r_add: rxAddSchema,
+  l_sph: rxSphSchema, l_cyl: rxCylSchema, l_axis: rxAxisSchema.nullable().optional(), l_add: rxAddSchema,
+  pd_total: rxPdSchema.nullable().optional(), r_pd: rxPdSchema.nullable().optional(), l_pd: rxPdSchema.nullable().optional(),
+  r_prism: optionalField(textSchema), r_base: optionalField(textSchema),
+  l_prism: optionalField(textSchema), l_base: optionalField(textSchema),
+  r_va: optionalField(textSchema), l_va: optionalField(textSchema),
+  purpose: optionalField(textSchema), doctor_name: optionalField(nameSchema), notes: optionalField(notesSchema)
+}).superRefine((input, ctx) => {
+  for (const eye of ["r", "l"] as const) {
+    if (input[`${eye}_cyl`] !== 0 && input[`${eye}_axis`] == null) {
+      ctx.addIssue({ code: "custom", path: [`${eye}_axis`], message: `${eye.toUpperCase()} AXIS is required when CYL is not zero` });
+    }
+  }
+});
+export type PrescriptionInput = z.infer<typeof prescriptionInputSchema>;
+
+// Historical prescriptions can contain out-of-range values, long text, or null core values.
+export const prescriptionRecordSchema = z.object({
+  rx_date: z.string(),
+  r_sph: z.number().nullable(), r_cyl: z.number().nullable(), r_axis: z.number().nullable().optional(), r_add: z.number().nullable(),
+  l_sph: z.number().nullable(), l_cyl: z.number().nullable(), l_axis: z.number().nullable().optional(), l_add: z.number().nullable(),
+  pd_total: z.number().nullable().optional(), r_pd: z.number().nullable().optional(), l_pd: z.number().nullable().optional(),
+  r_prism: z.string().nullable().optional(), r_base: z.string().nullable().optional(),
+  l_prism: z.string().nullable().optional(), l_base: z.string().nullable().optional(),
+  r_va: z.string().nullable().optional(), l_va: z.string().nullable().optional(),
+  purpose: z.string().nullable().optional(), doctor_name: z.string().nullable().optional(), notes: z.string().nullable().optional()
+});
+
+export const prescriptionResponseSchema = prescriptionRecordSchema.extend({
   id: z.string().uuid(),
   customer_id: z.string().uuid(),
   created_by: z.string().uuid().nullable(),
@@ -306,19 +491,29 @@ export const customerDetailSchema = z.object({
 });
 
 export const saleDiscountSchema = z.union([
-  z.object({ type: z.literal("amount"), amount_paise: z.number().int().min(0).max(MAX_MONEY_PAISE) }),
-  z.object({ type: z.literal("percent"), percent_bp: z.number().int().min(0).max(10000) })
+  z.object({ type: z.literal("amount"), amount_paise: moneyPaiseSchema }).strict(),
+  z.object({ type: z.literal("percent"), percent_bp: z.number().int().min(0).max(10000) }).strict()
 ]);
+
+/** Form input { type, value: decimal text, subtotal_paise }; output is an API discount. */
+export const discountFormSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("amount"), value: rupeeTextSchema, subtotal_paise: moneyPaiseSchema }),
+  z.object({ type: z.literal("percent"), value: discountPercentTextSchema, subtotal_paise: moneyPaiseSchema })
+]).superRefine((input, ctx) => {
+  if (input.type === "amount" && input.value > input.subtotal_paise) {
+    ctx.addIssue({ code: "custom", path: ["value"], message: "Discount cannot exceed the subtotal" });
+  }
+}).transform((input) => input.type === "amount"
+  ? { type: "amount" as const, amount_paise: input.value }
+  : { type: "percent" as const, percent_bp: input.value });
 
 export const saleItemInputSchema = z.object({
   category_id: z.string().uuid().nullable().optional(),
-  category_name: z.string().trim().min(1).max(120),
-  name: z.string().trim().min(1).max(160),
-  lens_name: nullableText(160),
-  qty: z.number().int().min(1).max(MAX_QUANTITY),
-  unit_price_paise: z.number().int().min(0).max(MAX_UNIT_PRICE_PAISE),
-  gst_rate_bp: z.number().int().min(0).max(MAX_GST_RATE_BP).default(0),
-  hsn: nullableText(32)
+  category_name: catalogNameSchema,
+  lens_name: z.union([lensNameSchema, z.literal(""), z.null()]).optional(),
+  qty: quantitySchema.default(1),
+  unit_price_paise: unitPricePaiseSchema,
+  gst_rate_bp: gstRateBpSchema.default(0)
 }).strict();
 
 export const saleCreateSchema = z.object({
@@ -331,21 +526,27 @@ export const saleCreateSchema = z.object({
   first_payment: z.object({
     id: z.string().uuid(),
     method: z.enum(["cash", "upi"]),
-    amount_paise: z.number().int().nonnegative().max(MAX_MONEY_PAISE),
-    upi_ref: z.string().trim().max(80).nullable().optional()
+    amount_paise: moneyPaiseSchema,
+    upi_ref: optionalField(upiRefSchema)
   }).nullable().optional(),
-  notes: z.string().trim().max(2000).nullable().optional()
+  notes: optionalField(notesSchema)
+}).superRefine((input, ctx) => {
+  const subtotal = input.items.reduce((sum, item) => sum + item.qty * item.unit_price_paise, 0);
+  if (input.discount.type === "amount" && input.discount.amount_paise > subtotal) {
+    ctx.addIssue({ code: "custom", path: ["discount", "amount_paise"], message: "Discount cannot exceed the subtotal" });
+  }
 });
 
 export const paymentCreateSchema = z.object({
   id: z.string().uuid(),
   method: z.enum(["cash", "upi"]),
-  amount_paise: z.number().int().positive().max(MAX_MONEY_PAISE),
-  upi_ref: z.string().trim().max(80).nullable().optional(),
-  note: z.string().trim().max(500).nullable().optional()
+  amount_paise: positiveMoneyPaiseSchema,
+  upi_ref: optionalField(upiRefSchema),
+  note: optionalField(notesSchema)
 });
 
-export const refundCreateSchema = paymentCreateSchema;
+// Refund reasons use the existing ledger note field.
+export const refundCreateSchema = paymentCreateSchema.extend({ note: reasonSchema });
 
 export type PaymentInput = z.infer<typeof paymentCreateSchema>;
 const queryLimitSchema = z.preprocess(
@@ -353,23 +554,21 @@ const queryLimitSchema = z.preprocess(
   z.number().int().min(1).max(100).optional()
 );
 
-const queryTextSchema = (max: number) => z.string().trim().max(max).optional();
-
 export const customerListQuerySchema = z.object({
-  q: queryTextSchema(160),
+  q: searchTextSchema.optional(),
   cursor: z.string().trim().min(1).max(512).optional(),
   limit: queryLimitSchema
 }).strict();
 
 export const saleListQuerySchema = z.object({
   shop: z.string().uuid().optional(),
-  q: queryTextSchema(160),
+  q: searchTextSchema.optional(),
   status: z.enum(["active", "cancelled"]).optional(),
-  from: queryTextSchema(64),
-  to: queryTextSchema(64),
+  from: dateFilterSchema.optional(),
+  to: dateFilterSchema.optional(),
   cursor: z.string().trim().min(1).max(512).optional(),
   limit: queryLimitSchema
-}).strict();
+}).strict().superRefine(dateRangeOrder);
 
 export const duesQuerySchema = z.object({ shop: z.string().uuid().optional() }).strict();
 export const duesResponseSchema = z.object({ dues: z.array(z.object({
@@ -382,13 +581,29 @@ export const duesResponseSchema = z.object({ dues: z.array(z.object({
 
 export const reportQuerySchema = z.object({
   shop: z.string().uuid().optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).optional(),
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).optional(),
-  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).optional()
-}).strict();
+  date: dateSchema.optional(),
+  from: dateSchema.optional(),
+  to: dateSchema.optional()
+}).strict().superRefine((input, ctx) => {
+  dateRangeOrder(input, ctx);
+  // Match the report route's date/from/to precedence, including omitted bounds.
+  const from = input.date ?? input.from ?? todayDateIST();
+  if (input.date || !input.from) dateRangeOrder({ from, to: input.to ?? input.date ?? from }, ctx);
+});
+
+export const auditQuerySchema = z.object({
+  from: dateSchema.optional(),
+  to: dateSchema.optional(),
+  action: searchTextSchema.optional(),
+  user: z.string().uuid().optional(),
+  limit: z.preprocess((value) => typeof value === "string" && value.trim() ? Number(value) : value,
+    z.number().int().min(1).max(25).optional()),
+  offset: z.preprocess((value) => typeof value === "string" && value.trim() ? Number(value) : value,
+    z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional())
+}).strict().superRefine(dateRangeOrder);
 
 export const cancelSaleSchema = z.object({
-  reason: z.string().trim().min(1).max(500)
+  reason: reasonSchema
 });
 
 export const saleSummarySchema = z.object({
@@ -414,6 +629,12 @@ export const saleSummarySchema = z.object({
 });
 
 export const categoryListResponseSchema = z.object({ categories: z.array(categorySchema) });
+export const lensNameListResponseSchema = z.object({ lens_names: z.array(z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  sort_order: z.number().int(),
+  active: z.boolean()
+})) });
 
 export type AdminUser = z.infer<typeof adminUserSchema>;
 export const auditEntrySchema = z.object({
@@ -431,10 +652,14 @@ export const auditEntrySchema = z.object({
 export const auditResponseSchema = z.object({ audit: z.array(auditEntrySchema), next_cursor: z.string().nullable().optional() });
 export type Category = z.infer<typeof categorySchema>;
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
+export type LensName = z.infer<typeof lensNameListResponseSchema>["lens_names"][number];
 export type Customer = z.infer<typeof customerSchema>;
 export type CustomerCreate = z.infer<typeof customerCreateSchema>;
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;
 export type GeneralSettings = z.infer<typeof generalSettingsSchema>;
+export type GeneralSettingsInput = z.infer<typeof generalSettingsInputSchema>;
+export type DiscountFormInput = z.input<typeof discountFormSchema>;
+export type UserResetPasswordInput = z.infer<typeof userResetPasswordSchema>;
 export type PrescriptionResponse = z.infer<typeof prescriptionResponseSchema>;
 export type SaleCreate = z.infer<typeof saleCreateSchema>;
 export type SaleDiscount = z.infer<typeof saleDiscountSchema>;

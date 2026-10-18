@@ -4,6 +4,8 @@ import { ArrowRight } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, apiRequest } from "../lib/api";
 import { Badge, Button, EmptyState, ListRow, MoneyText, Page, SearchField, Skeleton } from "../components/ui";
+import { saleListQuerySchema } from "../../../shared/schemas";
+import { useSchemaForm } from "../hooks/useSchemaForm";
 
 interface DueRow { customer_id: string; customer_name: string; customer_phone: string; due_paise: number; sale_count: number; }
 interface SaleRow { id: string; invoice_no: string; customer_name: string; customer_phone: string; total_paise: number; payment_status: "Paid" | "Due" | "Cancelled"; created_at: string; }
@@ -29,6 +31,7 @@ function ShopHome() {
   const [billedToday, setBilledToday] = useState(0);
   const [retryKey, setRetryKey] = useState(0);
   const activeShop = shops.find((shop) => shop.id === activeShopId);
+  const validation = useSchemaForm(saleListQuerySchema, { q: query });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,7 +92,7 @@ function ShopHome() {
         <section className="mt-10">
           <h2 className="font-display text-xl font-bold">Recent sales</h2>
           <p className="mt-1 text-sm text-muted">The latest eight sales at {activeShop.name}.</p>
-          <div className="mt-4"><SearchField label="Search recent sales" placeholder="Invoice, customer or phone" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+          <form {...validation.formProps} className="mt-4" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}><SearchField {...validation.field("q")} label="Search recent sales" placeholder="Invoice, customer or phone" value={query} onChange={(event) => setQuery(event.target.value)} /></form>
           {loading ? <div className="mt-4 space-y-1">{[1, 2, 3].map((item) => <Skeleton className="h-16" key={item} />)}</div> : !error && (filteredSales.length === 0 ? <EmptyState title={query ? "No matching recent sales" : "No recent sales"} description={query ? "Try a different search or open all sales." : "Saved sales will appear here."} /> : <div className="mt-4">{filteredSales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.customer_name} subtitle={`${sale.invoice_no} · ${displayDate(new Date(sale.created_at))}`} value={<><MoneyText paise={sale.total_paise} /><Badge variant={sale.payment_status === "Paid" ? "paid" : sale.payment_status === "Due" ? "due" : "cancelled"}>{sale.payment_status}</Badge></>} />)}</div>)}
         </section>
         <section className="mt-10 scroll-mt-6" id="dues">

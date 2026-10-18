@@ -1,7 +1,5 @@
 // Called from readiness-api.mjs with isolated synthetic fixtures.
-import assert from "node:assert/strict";
-
-export async function permissionMatrix({ clients, gst, plain, user, customer, sale, makeSale, category, prescription }) {
+export async function permissionMatrix({ clients, gst, plain, user, customer, sale, category, lens }) {
   const rows = [];
   const routes = [
     ["GET", "/api/health", undefined, [200, 200, 200]],
@@ -28,8 +26,15 @@ export async function permissionMatrix({ clients, gst, plain, user, customer, sa
     ["PUT", `/api/users/${user.id}/shops`, { shop_ids: [gst.id] }, [401, 403, 200]],
     ["POST", `/api/users/${crypto.randomUUID()}/revoke-sessions`, {}, [401, 403, 404]],
     ["GET", "/api/categories", undefined, [401, 200, 200]],
-    ["POST", "/api/categories", {}, [401, 403, 422]],
+    ["POST", "/api/categories", {}, [401, 422, 422]],
+    ["PATCH", "/api/categories", { id: category.id, name: category.name }, [401, 200, 200]],
     ["PATCH", "/api/categories", { id: category.id, active: false }, [401, 403, 200]],
+    ["PATCH", "/api/categories", { id: category.id, sort_order: 7 }, [401, 403, 200]],
+    ["GET", "/api/lens-names", undefined, [401, 200, 200]],
+    ["POST", "/api/lens-names", {}, [401, 422, 422]],
+    ["PATCH", "/api/lens-names", { id: lens.id, name: lens.name }, [401, 200, 200]],
+    ["PATCH", "/api/lens-names", { id: lens.id, active: true }, [401, 403, 200]],
+    ["PATCH", "/api/lens-names", { id: lens.id, sort_order: 7 }, [401, 403, 200]],
     ["GET", "/api/customers", undefined, [401, 200, 200]],
     ["POST", "/api/customers", {}, [401, 422, 422]],
     ["GET", `/api/customers/${customer.id}`, undefined, [401, 200, 200]],

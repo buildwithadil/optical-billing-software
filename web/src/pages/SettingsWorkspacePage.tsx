@@ -1,18 +1,23 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { z } from "zod";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { auditResponseSchema, categoryInputSchema, categoryListResponseSchema, defaultTheme, shopInputSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type Category, type Shop, type ShopInput, type Theme, type ThemeUpdate } from "../../../shared/schemas";
-import { accentForSurface, bestContrastText, hasThemeAccentContrast, isDangerHue } from "../../../shared/theme";
+import { auditResponseSchema, categoryListResponseSchema, lensNameListResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
+import { accentForSurface, bestContrastText } from "../../../shared/theme";
 import { ApiError, apiRequest, deleteRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { useTheme } from "../theme/ThemeProvider";
 import { Badge, BottomSheet, Button, ColorInput, Field, FileInput, Input, Page, Select, Textarea } from "../components/ui";
+import { useSchemaForm } from "../hooks/useSchemaForm";
+import { auditQuerySchema, createUserResetPasswordSchema, imageDataUrlSchema } from "../../../shared/schemas";
+import { catalogFormSchema, createUserFormSchema, userEditFormSchema } from "../lib/form-schemas";
+import { diffFormRows, diffFormValues } from "../lib/form-validation";
 
 type SettingsSection = "home" | "shops" | "users" | "categories" | "branding" | "data";
 const sections: Array<{ id: Exclude<SettingsSection, "home">; label: string; path: string }> = [
   { id: "shops", label: "Shops", path: "/settings/shops" },
   { id: "users", label: "Users", path: "/settings/users" },
-  { id: "categories", label: "Categories", path: "/settings/categories" },
+  { id: "categories", label: "Categories & lenses", path: "/settings/categories" },
   { id: "branding", label: "Branding", path: "/settings/branding" },
   { id: "data", label: "Data & audit", path: "/settings/data-audit" }
 ];
@@ -20,12 +25,12 @@ const sections: Array<{ id: Exclude<SettingsSection, "home">; label: string; pat
 function errorText(error: unknown): string { return error instanceof ApiError ? error.message : "Something went wrong. Please try again."; }
 
 function blankShop(): ShopInput {
-  return { name: "", legal_name: null, address: null, city: null, state: null, state_code: null, pincode: null, phone: null, email: null, gstin: null, tax_inclusive: true, upi_vpa: null, upi_payee_name: null, invoice_prefix: "SHOP", invoice_format: "{PREFIX}/{FY}/{SEQ4}", logo_data_url: null, invoice_accent: null, invoice_header: null, invoice_footer: null, invoice_terms: null, paper_size: "A4", active: true };
+  return { name: "", legal_name: null, address: null, city: null, state: null, state_code: null, pincode: null, phone: null, email: null, gstin: null, tax_inclusive: true, upi_vpa: null, upi_payee_name: null, invoice_prefix: "SHOP", invoice_format: "{PREFIX}/{FY}/{SEQ4}", logo_data_url: null, invoice_accent: null, invoice_header: null, invoice_footer: null, invoice_terms: null, paper_format: "5X7", active: true };
 }
 
 function shopDraft(shop: Shop | null): ShopInput {
   if (!shop) return blankShop();
-  return { name: shop.name, legal_name: shop.legal_name, address: shop.address, city: shop.city, state: shop.state, state_code: shop.state_code, pincode: shop.pincode, phone: shop.phone, email: shop.email, gstin: shop.gstin, tax_inclusive: shop.tax_inclusive, upi_vpa: shop.upi_vpa, upi_payee_name: shop.upi_payee_name, invoice_prefix: shop.invoice_prefix, invoice_format: shop.invoice_format, logo_data_url: shop.logo_data_url, invoice_accent: shop.invoice_accent, invoice_header: shop.invoice_header, invoice_footer: shop.invoice_footer, invoice_terms: shop.invoice_terms, paper_size: shop.paper_size, active: shop.active };
+  return { name: shop.name, legal_name: shop.legal_name, address: shop.address, city: shop.city, state: shop.state, state_code: shop.state_code, pincode: shop.pincode, phone: shop.phone, email: shop.email, gstin: shop.gstin, tax_inclusive: shop.tax_inclusive, upi_vpa: shop.upi_vpa, upi_payee_name: shop.upi_payee_name, invoice_prefix: shop.invoice_prefix, invoice_format: shop.invoice_format, logo_data_url: shop.logo_data_url, invoice_accent: shop.invoice_accent, invoice_header: shop.invoice_header, invoice_footer: shop.invoice_footer, invoice_terms: shop.invoice_terms, paper_format: shop.paper_format, active: shop.active };
 }
 
 async function resizeLogo(file: File): Promise<string> {
@@ -37,14 +42,14 @@ async function resizeLogo(file: File): Promise<string> {
     const canvas = document.createElement("canvas"); canvas.width = Math.max(1, Math.round(image.naturalWidth * scale)); canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
     const context = canvas.getContext("2d"); if (!context) throw new Error("Your browser cannot resize this image");
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.85, 0.72, 0.58, 0.45, 0.32]) { const data = canvas.toDataURL("image/jpeg", quality); if (data.length <= 150 * 1024) return data; }
+    for (const quality of [0.85, 0.72, 0.58, 0.45, 0.32]) { const parsed = imageDataUrlSchema.safeParse(canvas.toDataURL("image/jpeg", quality)); if (parsed.success) return parsed.data; }
     throw new Error("Please choose a smaller logo image");
   } finally { URL.revokeObjectURL(source); }
 }
 
-function LogoPicker({ value, onChange }: { value: string | null | undefined; onChange: (value: string | null) => void }) {
+function LogoPicker({ value, onChange, onBusyChange }: { value: string | null | undefined; onChange: (value: string | null) => void; onBusyChange: (busy: boolean) => void }) {
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  async function select(event: ChangeEvent<HTMLInputElement>) { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; setBusy(true); setError(null); try { onChange(await resizeLogo(file)); } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to read this image"); } finally { setBusy(false); } }
+  async function select(event: ChangeEvent<HTMLInputElement>) { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; setBusy(true); onBusyChange(true); setError(null); try { onChange(await resizeLogo(file)); } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to read this image"); } finally { setBusy(false); onBusyChange(false); } }
   return <div className="flex flex-wrap items-center gap-4"><div className="flex h-16 w-16 items-center justify-center overflow-hidden border border-rule bg-bg">{value ? <img className="max-h-full max-w-full object-contain" src={value} alt="Selected logo" /> : <span className="text-xs text-muted">No logo</span>}</div><div><FileInput accept="image/png,image/jpeg,image/webp" onChange={(event) => void select(event)} disabled={busy}>{busy ? "Resizing…" : "Choose logo"}</FileInput>{value ? <Button className="ml-2" size="inline" variant="link" type="button" onClick={() => onChange(null)}>Remove</Button> : null}{error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}</div></div>;
 }
 
@@ -61,45 +66,119 @@ function DiscardChangesDialog({ onDiscard, onKeepEditing }: { onDiscard: () => v
 
 function ShopDeleteSheet({ shop, open, busy, onClose, onDelete, onArchive }: { shop: Shop; open: boolean; busy: boolean; onClose: () => void; onDelete: () => Promise<void>; onArchive: () => Promise<void> }) {
   const [confirmation, setConfirmation] = useState("");
-  useEffect(() => { if (!open) setConfirmation(""); }, [open]);
-  const matches = confirmation.trim() === shop.name;
+  const validation = useSchemaForm(z.object({ confirmation: shopSchema.shape.name }).refine((value) => value.confirmation === shop.name.trim(), { path: ["confirmation"], message: "Type the shop name exactly to confirm" }), { confirmation });
+  useEffect(() => { if (!open) { setConfirmation(""); validation.reset(); } }, [open]);
   return <BottomSheet open={open} title={shop.active ? "Archive or delete shop" : "Unarchive or delete shop"} onClose={onClose}>
-    <div className="space-y-4"><p className="text-sm text-muted">Type <span className="font-semibold text-fg">{shop.name}</span> to confirm a shop change.</p><Input label="Shop name" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoFocus />
-      <div className="flex flex-wrap gap-3"><Button variant="secondary" type="button" disabled={!matches || busy} loading={busy} onClick={() => void onArchive()}>{shop.active ? "Archive shop" : "Unarchive shop"}</Button><Button variant="danger-solid" type="button" disabled={!matches || busy} onClick={() => void onDelete()}>Delete shop</Button></div>
-    </div>
+    <form {...validation.formProps} className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (busy || !validation.validate()) return; const submitter = (event.nativeEvent as SubmitEvent).submitter; if (submitter instanceof HTMLButtonElement && submitter.value === "delete") void onDelete(); else void onArchive(); }}><p className="text-sm text-muted">Type <span className="font-semibold text-fg">{shop.name}</span> to confirm a shop change.</p><Input {...validation.field("confirmation")} label="Shop name" maxLength={Math.max(60, shop.name.length)} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoFocus />
+      <div className="flex flex-wrap gap-3"><Button variant="secondary" type="submit" value="archive" loading={busy}>{shop.active ? "Archive shop" : "Unarchive shop"}</Button><Button variant="danger-solid" type="submit" value="delete" disabled={busy}>Delete shop</Button></div>
+    </form>
   </BottomSheet>;
 }
 
 function ShopsSection({ shops, onChange, notify, onDirtyChange }: { shops: Shop[]; onChange: () => Promise<void>; notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
   const [selectedId, setSelectedId] = useState<string | null>(shops[0]?.id ?? null); const [draft, setDraft] = useState<ShopInput>(() => shopDraft(shops[0] ?? null)); const [isNew, setIsNew] = useState(shops.length === 0); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [dirty, setDirty] = useState(false); const [confirmOpen, setConfirmOpen] = useState(false); const [discardAction, setDiscardAction] = useState<(() => void) | null>(null);
   const selected = selectedId ? shops.find((shop) => shop.id === selectedId) ?? null : null;
-  useEffect(() => { if (!dirty) setDraft(shopDraft(selected)); }, [selectedId, shops]);
+  const [baseline, setBaseline] = useState<ShopInput>(() => shopDraft(shops[0] ?? null));
+  const changes = diffFormValues(baseline, draft);
+  const validation = useSchemaForm(isNew ? shopInputSchema : shopPatchSchema, isNew ? draft : { id: selectedId, ...changes });
+  const [logoBusy, setLogoBusy] = useState(false);
+  useEffect(() => { if (!dirty) { const next = shopDraft(selected); setDraft(next); setBaseline(next); } }, [selectedId, shops]);
   useEffect(() => { const handler = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ""; } }; window.addEventListener("beforeunload", handler); return () => window.removeEventListener("beforeunload", handler); }, [dirty]);
   function setDirtyState(value: boolean) { setDirty(value); onDirtyChange(value); }
-  function requestChange(action: () => void) { if (dirty) setDiscardAction(() => action); else action(); }
+  function requestChange(action: () => void) { if (busy || logoBusy) return; if (dirty) setDiscardAction(() => action); else action(); }
   function discardChanges() { const action = discardAction; setDiscardAction(null); setDirtyState(false); action?.(); }
   function update<K extends keyof ShopInput>(key: K, value: ShopInput[K]) { setDirtyState(true); setDraft((current) => ({ ...current, [key]: value })); }
-  function selectShop(shop: Shop) { requestChange(() => { setSelectedId(shop.id); setIsNew(false); setError(null); setDraft(shopDraft(shop)); }); }
-  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setError(null); try { const input = shopInputSchema.parse(draft); if (isNew) { const created = await jsonRequest<Shop>("/api/shops", "POST", input); setSelectedId(created.id); notify(`Created ${created.name}`); } else if (selectedId) { await jsonRequest("/api/shops", "PATCH", { id: selectedId, ...input }); notify("Shop settings saved"); } setDirtyState(false); await onChange(); setIsNew(false); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
+  function selectShop(shop: Shop) { requestChange(() => { validation.reset(); setSelectedId(shop.id); setIsNew(false); setError(null); const next = shopDraft(shop); setDraft(next); setBaseline(next); }); }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy || logoBusy) return;
+    const input = validation.validate(); if (!input) return;
+    if (!isNew && Object.keys(changes).length === 0) { setDirtyState(false); notify("No changes to save"); return; }
+    setBusy(true); setError(null);
+    try {
+      if (isNew) { const created = await jsonRequest<Shop>("/api/shops", "POST", input); setSelectedId(created.id); notify(`Created ${created.name}`); }
+      else if (selectedId) { await jsonRequest("/api/shops", "PATCH", input); notify("Shop settings saved"); }
+      setDirtyState(false); await onChange(); setIsNew(false);
+    } catch (caught) { validation.acceptServerError(caught); setError(errorText(caught)); } finally { setBusy(false); }
+  }
   async function archive() { if (!selected) return; setBusy(true); setError(null); try { await jsonRequest("/api/shops", "PATCH", { id: selected.id, active: !selected.active }); notify(selected.active ? "Shop archived" : "Shop unarchived"); setConfirmOpen(false); setDirtyState(false); await onChange(); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
   async function remove() { if (!selected) return; setBusy(true); setError(null); try { await deleteRequest(`/api/shops/${selected.id}`); notify("Shop deleted"); setConfirmOpen(false); setSelectedId(null); setDirtyState(false); await onChange(); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
-  function startNew() { requestChange(() => { setDraft(blankShop()); setSelectedId(null); setIsNew(true); setError(null); }); }
+  function startNew() { requestChange(() => { validation.reset(); const next = blankShop(); setDraft(next); setBaseline(next); setSelectedId(null); setIsNew(true); setError(null); }); }
   return <div className="space-y-6">
     <div className="flex items-center gap-3 overflow-x-auto border-b border-rule pb-3" aria-label="Shops"><div className="flex min-w-max gap-2">{shops.map((shop) => <button key={shop.id} className={`min-h-11 border border-rule px-3 text-left text-sm ${selectedId === shop.id && !isNew ? "bg-fg text-bg" : shop.active ? "text-fg hover:bg-surface" : "text-muted hover:bg-surface"}`} type="button" onClick={() => selectShop(shop)}><span className="block font-semibold">{shop.name}</span>{!shop.active ? <span className="text-xs">Archived</span> : null}</button>)}<Button variant="secondary" size="sm" type="button" onClick={startNew}>Add shop</Button></div></div>
-    <form className="space-y-7 pb-24" onSubmit={(event) => void submit(event)}><div className="grid gap-8 md:grid-cols-2"><div className="space-y-7"><Group title="Details" open><Input label="Shop name" required value={draft.name} onChange={(event) => update("name", event.target.value)} /><Input label="Legal name" value={draft.legal_name ?? ""} onChange={(event) => update("legal_name", event.target.value || null)} /><Input label="Phone" inputMode="tel" value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} /><Input label="Email" type="email" value={draft.email ?? ""} onChange={(event) => update("email", event.target.value || null)} /><Textarea label="Address" value={draft.address ?? ""} onChange={(event) => update("address", event.target.value || null)} /><div className="grid gap-4 sm:grid-cols-2"><Input label="City" value={draft.city ?? ""} onChange={(event) => update("city", event.target.value || null)} /><Input label="State" value={draft.state ?? ""} onChange={(event) => update("state", event.target.value || null)} /><Input label="State code" inputMode="numeric" value={draft.state_code ?? ""} onChange={(event) => update("state_code", event.target.value || null)} /><Input label="Pincode" inputMode="numeric" value={draft.pincode ?? ""} onChange={(event) => update("pincode", event.target.value || null)} /></div></Group><Group title="GST"><Input label="GSTIN" helper="Leave empty to issue bills without GST" value={draft.gstin ?? ""} onChange={(event) => update("gstin", event.target.value || null)} /><label className="flex min-h-12 items-center gap-3 border border-rule px-3 text-sm"><input type="checkbox" checked={draft.tax_inclusive} onChange={(event) => update("tax_inclusive", event.target.checked)} />Prices include GST</label></Group><Group title="UPI"><Input label="UPI ID" value={draft.upi_vpa ?? ""} onChange={(event) => update("upi_vpa", event.target.value || null)} /><Input label="Payee name" value={draft.upi_payee_name ?? ""} onChange={(event) => update("upi_payee_name", event.target.value || null)} /></Group></div><div className="space-y-7"><Group title="Invoice" open><div className="grid gap-4 sm:grid-cols-2"><Input label="Prefix" required value={draft.invoice_prefix} onChange={(event) => update("invoice_prefix", event.target.value)} /><Input label="Number format" required value={draft.invoice_format} onChange={(event) => update("invoice_format", event.target.value)} /><Select label="Paper size" value={draft.paper_size} onChange={(event) => update("paper_size", event.target.value as ShopInput["paper_size"])}><option value="A4">A4</option><option value="THERMAL80">80mm thermal</option></Select><Field label="Accent"><input className="h-12 w-full border border-rule bg-surface" type="color" value={draft.invoice_accent ?? "#0f766e"} onChange={(event) => update("invoice_accent", event.target.value)} /></Field></div><Textarea label="Header" value={draft.invoice_header ?? ""} onChange={(event) => update("invoice_header", event.target.value || null)} /><Textarea label="Footer" value={draft.invoice_footer ?? ""} onChange={(event) => update("invoice_footer", event.target.value || null)} /><Textarea label="Terms" value={draft.invoice_terms ?? ""} onChange={(event) => update("invoice_terms", event.target.value || null)} /><LogoPicker value={draft.logo_data_url} onChange={(value) => { setDirty(true); update("logo_data_url", value); }} /></Group></div></div>{error ? <p className="border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-rule bg-bg py-4"><div>{selected && !isNew ? <Button variant="danger-link" size="inline" type="button" onClick={() => setConfirmOpen(true)}>{selected.active ? "Archive shop" : "Delete shop"}</Button> : null}{selected && !isNew && !selected.active ? <Button className="ml-4" variant="link" size="inline" type="button" onClick={() => setConfirmOpen(true)}>Unarchive</Button> : null}</div><Button variant="primary" type="submit" disabled={busy} loading={busy}>Save shop</Button></div></form>
+    <form {...validation.formProps} className="space-y-7 pb-24" onSubmit={(event) => void submit(event)}>
+      <fieldset disabled={busy} className="grid gap-8 md:grid-cols-2"><div className="space-y-7">
+        <Group title="Details" open>
+          <Input {...validation.field("name")} label="Shop name" required maxLength={60} value={draft.name} onChange={(event) => update("name", event.target.value)} />
+          <Input {...validation.field("legal_name")} label="Legal name" maxLength={60} value={draft.legal_name ?? ""} onChange={(event) => update("legal_name", event.target.value || null)} />
+          <Input {...validation.field("phone")} label="Phone" phone inputMode="numeric" maxLength={10} value={draft.phone ?? ""} onChange={(event) => update("phone", event.target.value || null)} />
+          <Input {...validation.field("email")} label="Email" type="email" maxLength={120} value={draft.email ?? ""} onChange={(event) => update("email", event.target.value || null)} />
+          <Textarea {...validation.field("address")} label="Address" maxLength={250} value={draft.address ?? ""} onChange={(event) => update("address", event.target.value || null)} />
+          <div className="grid gap-4 sm:grid-cols-2">{([ ["city", "City"], ["state", "State"], ["state_code", "State code"], ["pincode", "Pincode"] ] as const).map(([key, label]) => <Input key={key} {...validation.field(key)} label={label} inputMode={key === "state_code" || key === "pincode" ? "numeric" : "text"} maxLength={key === "state_code" ? 2 : key === "pincode" ? 6 : 120} value={draft[key] ?? ""} onChange={(event) => update(key, event.target.value || null)} />)}</div>
+        </Group>
+        <Group title="GST"><Input {...validation.field("gstin")} label="GSTIN" maxLength={15} autoCapitalize="characters" helper="Leave empty to issue bills without GST" value={draft.gstin ?? ""} onChange={(event) => update("gstin", event.target.value.toUpperCase() || null)} /><label className="flex min-h-12 items-center gap-3 border border-rule px-3 text-sm"><input type="checkbox" checked={draft.tax_inclusive} onChange={(event) => update("tax_inclusive", event.target.checked)} />Prices include GST</label></Group>
+        <Group title="UPI"><Input {...validation.field("upi_vpa")} label="UPI ID" maxLength={120} value={draft.upi_vpa ?? ""} onChange={(event) => update("upi_vpa", event.target.value || null)} /><Input {...validation.field("upi_payee_name")} label="Payee name" maxLength={60} value={draft.upi_payee_name ?? ""} onChange={(event) => update("upi_payee_name", event.target.value || null)} /></Group>
+      </div><div className="space-y-7"><Group title="Invoice" open>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Input {...validation.field("invoice_prefix")} label="Prefix" required maxLength={10} autoCapitalize="characters" value={draft.invoice_prefix} onChange={(event) => update("invoice_prefix", event.target.value.toUpperCase())} />
+          <Input {...validation.field("invoice_format")} label="Number format" required maxLength={120} value={draft.invoice_format} onChange={(event) => update("invoice_format", event.target.value)} />
+          <Select {...validation.field("paper_format")} label="Bill size" value={draft.paper_format} onChange={(event) => update("paper_format", event.target.value as ShopInput["paper_format"])}><option value="5X7">5 x 7 inches (portrait, default)</option><option value="A4">A4</option><option value="THERMAL80">Thermal 80 mm</option></Select>
+          <Input {...validation.field("invoice_accent")} label="Accent" type="color" value={draft.invoice_accent ?? "#0f766e"} onChange={(event) => update("invoice_accent", event.target.value)} />
+        </div>
+        {([ ["invoice_header", "Header"], ["invoice_footer", "Footer"], ["invoice_terms", "Terms"] ] as const).map(([key, label]) => <Textarea key={key} {...validation.field(key)} label={label} maxLength={120} value={draft[key] ?? ""} onChange={(event) => update(key, event.target.value || null)} />)}
+        <div data-validation-field="logo_data_url" tabIndex={-1} onBlur={validation.field("logo_data_url").onBlur}><LogoPicker value={draft.logo_data_url} onBusyChange={setLogoBusy} onChange={(value) => update("logo_data_url", value)} />{validation.errors.logo_data_url ? <p className="text-sm text-danger">{validation.errors.logo_data_url}</p> : null}</div>
+      </Group></div></fieldset>
+      {error ? <p className="border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert">{error}</p> : null}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-rule bg-bg py-4"><div>{selected && !isNew ? <Button variant="danger-link" size="inline" type="button" disabled={busy || logoBusy} onClick={() => setConfirmOpen(true)}>{selected.active ? "Archive shop" : "Delete shop"}</Button> : null}{selected && !isNew && !selected.active ? <Button className="ml-4" variant="link" size="inline" type="button" disabled={busy || logoBusy} onClick={() => setConfirmOpen(true)}>Unarchive</Button> : null}</div><Button variant="primary" type="submit" disabled={logoBusy} loading={busy}>Save shop</Button></div>
+    </form>
      {selected ? <ShopDeleteSheet shop={selected} open={confirmOpen} busy={busy} onClose={() => setConfirmOpen(false)} onDelete={remove} onArchive={archive} /> : null}{discardAction ? <DiscardChangesDialog onDiscard={discardChanges} onKeepEditing={() => setDiscardAction(null)} /> : null}
   </div>;
 }
 
 function UserSheet({ user, shops, open, onClose, onSaved }: { user: AdminUser | null; shops: Shop[]; open: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
-  const [name, setName] = useState(""); const [username, setUsername] = useState(""); const [password, setPassword] = useState(""); const [role, setRole] = useState<"admin" | "shopkeeper">("shopkeeper"); const [shopIds, setShopIds] = useState<string[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  useEffect(() => { setName(user?.name ?? ""); setUsername(user?.username ?? ""); setPassword(""); setRole(user?.role ?? "shopkeeper"); setShopIds(user?.shop_ids ?? []); setError(null); }, [user, open]);
+  const [name, setName] = useState(""); const [username, setUsername] = useState(""); const [password, setPassword] = useState(""); const [confirmPassword, setConfirmPassword] = useState(""); const [resetting, setResetting] = useState(false); const [role, setRole] = useState<"admin" | "shopkeeper">("shopkeeper"); const [shopIds, setShopIds] = useState<string[]>([]); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const createFormSchema = createUserFormSchema(role);
+  const resetFormSchema = createUserResetPasswordSchema(user?.role ?? "shopkeeper");
+  const changes = user ? diffFormValues(
+    { name: user.name, role: user.role, shop_ids: user.role === "shopkeeper" ? [...user.shop_ids].sort() : [] },
+    { name, role, shop_ids: role === "shopkeeper" ? [...shopIds].sort() : [] }
+  ) : {};
+  const validation = useSchemaForm(user ? userEditFormSchema : createFormSchema, user ? { id: user.id, ...changes } : { name, username, password, confirm_password: confirmPassword, role, shop_ids: role === "shopkeeper" ? shopIds : [] });
+  const resetValidation = useSchemaForm(resetFormSchema, { password, confirm_password: confirmPassword });
+  useEffect(() => { setName(user?.name ?? ""); setUsername(user?.username ?? ""); setPassword(""); setConfirmPassword(""); setResetting(false); setRole(user?.role ?? "shopkeeper"); setShopIds(user?.shop_ids ?? []); setError(null); validation.reset(); resetValidation.reset(); }, [user, open]);
   function toggleShop(id: string) { setShopIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]); }
-  async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setError(null); try { if (user) { await jsonRequest(`/api/users`, "PATCH", { id: user.id, name, role }); await jsonRequest(`/api/users/${user.id}/shops`, "PUT", { shop_ids: role === "shopkeeper" ? shopIds : [] }); } else { await jsonRequest("/api/users", "POST", { name, username, password, role, shop_ids: role === "shopkeeper" ? shopIds : [] }); } await onSaved(); onClose(); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
-  async function resetPassword(value: string) { if (!user || !value) return; setBusy(true); setError(null); try { await jsonRequest(`/api/users/${user.id}/reset-password`, "POST", { password: value }); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy) return;
+    const input = validation.validate(); if (!input) return;
+    setBusy(true); setError(null);
+    try {
+      if (user) {
+        const { shop_ids, ...patch } = input as z.output<typeof userEditFormSchema>;
+        if (Object.keys(patch).length > 1) await jsonRequest("/api/users", "PATCH", patch);
+        if (shop_ids !== undefined) await jsonRequest(`/api/users/${user.id}/shops`, "PUT", { shop_ids });
+      }
+      else { const { confirm_password: _confirm, ...payload } = input as z.output<typeof createFormSchema>; await jsonRequest("/api/users", "POST", payload); }
+      await onSaved(); onClose();
+    } catch (caught) { validation.acceptServerError(caught); setError(errorText(caught)); } finally { setBusy(false); }
+  }
+  async function resetPassword(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!user || busy) return; const input = resetValidation.validate(); if (!input) return; setBusy(true); setError(null); try { await jsonRequest(`/api/users/${user.id}/reset-password`, "POST", input); setResetting(false); setPassword(""); setConfirmPassword(""); } catch (caught) { resetValidation.acceptServerError(caught); setError(errorText(caught)); } finally { setBusy(false); } }
   async function toggleActive() { if (!user) return; setBusy(true); setError(null); try { await jsonRequest("/api/users", "PATCH", { id: user.id, active: !user.active }); await onSaved(); onClose(); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
   return <BottomSheet open={open} title={user ? "Edit user" : "Add user"} onClose={onClose}>
-    <form className="space-y-4" onSubmit={(event) => void submit(event)}><Input label="Name" required value={name} onChange={(event) => setName(event.target.value)} /><Input label="Username" required disabled={Boolean(user)} value={username} onChange={(event) => setUsername(event.target.value)} />{!user ? <Input label="Password or PIN" required type="password" value={password} onChange={(event) => setPassword(event.target.value)} /> : null}<Select label="Role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option value="shopkeeper">Shopkeeper</option><option value="admin">Admin</option></Select>{role === "shopkeeper" ? <div><p className="mb-2 text-xs font-semibold text-muted">Shops</p><div className="flex flex-wrap gap-2">{shops.filter((shop) => shop.active).map((shop) => <button className={`min-h-11 border px-3 text-sm ${shopIds.includes(shop.id) ? "bg-fg text-bg" : "border-rule text-fg hover:bg-surface"}`} aria-pressed={shopIds.includes(shop.id)} key={shop.id} type="button" onClick={() => toggleShop(shop.id)}>{shop.name}</button>)}</div>{shopIds.length === 0 ? <p className="mt-2 text-xs text-danger">Select at least one shop.</p> : null}</div> : null}{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4"><Button variant="primary" type="submit" loading={busy} disabled={busy || (role === "shopkeeper" && shopIds.length === 0)}>Save user</Button>{user ? <div className="flex gap-3"><Button variant="secondary" type="button" disabled={busy} onClick={() => { const value = window.prompt("New password or PIN"); if (value) void resetPassword(value); }}>Reset password</Button><Button variant="danger-link" type="button" disabled={busy} onClick={() => void toggleActive()}>{user.active ? "Deactivate" : "Reactivate"}</Button></div> : null}</div></form>
+    {resetting && user ? <form {...resetValidation.formProps} className="space-y-4" onSubmit={(event) => void resetPassword(event)}>
+      <p className="text-sm text-muted">Reset password for {user.name}. {user.role === "admin" ? "At least 10 characters." : "At least 6 characters."}</p>
+      <Input {...resetValidation.field("password")} label="New password or PIN" required type="password" maxLength={256} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+      <Input {...resetValidation.field("confirm_password")} label="Confirm password" required type="password" maxLength={256} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+      {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="flex gap-3"><Button variant="primary" type="submit" loading={busy}>Save password</Button><Button variant="secondary" type="button" disabled={busy} onClick={() => setResetting(false)}>Back to user</Button></div>
+    </form> : <form {...validation.formProps} className="space-y-4" onSubmit={(event) => void submit(event)}>
+      <fieldset disabled={busy} className="space-y-4">
+        <Input {...validation.field("name")} label="Name" required maxLength={60} value={name} onChange={(event) => setName(event.target.value)} />
+        <Input {...validation.field("username")} label="Username" required disabled={Boolean(user)} maxLength={32} autoCapitalize="none" value={username} onChange={(event) => setUsername(event.target.value)} />
+        {!user ? <><Input {...validation.field("password")} label="Password or PIN" helper={role === "admin" ? "At least 10 characters." : "At least 6 characters."} required type="password" maxLength={256} autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /><Input {...validation.field("confirm_password")} label="Confirm password" required type="password" maxLength={256} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} /></> : null}
+        <Select {...validation.field("role")} label="Role" value={role} onChange={(event) => setRole(event.target.value as typeof role)}><option value="shopkeeper">Shopkeeper</option><option value="admin">Admin</option></Select>
+        {role === "shopkeeper" ? <div data-validation-field="shop_ids" tabIndex={-1} onBlur={validation.field("shop_ids").onBlur}><p className="mb-2 text-xs font-semibold text-muted">Shops</p><div className="flex flex-wrap gap-2">{shops.filter((shop) => shop.active).map((shop) => <button className={`min-h-11 border px-3 text-sm ${shopIds.includes(shop.id) ? "bg-fg text-bg" : "border-rule text-fg hover:bg-surface"}`} aria-pressed={shopIds.includes(shop.id)} key={shop.id} type="button" onClick={() => toggleShop(shop.id)}>{shop.name}</button>)}</div>{validation.errors.shop_ids || (!user && shopIds.length === 0) ? <p className="mt-2 text-xs text-danger">{validation.errors.shop_ids ?? "Select at least one shop."}</p> : null}</div> : null}
+      </fieldset>
+      {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4"><Button variant="primary" type="submit" disabled={!user && role === "shopkeeper" && shopIds.length === 0} loading={busy}>Save user</Button>{user ? <div className="flex gap-3"><Button variant="secondary" type="button" disabled={busy} onClick={() => { setResetting(true); setPassword(""); setConfirmPassword(""); setError(null); resetValidation.reset(); }}>Reset password</Button><Button variant="danger-link" type="button" disabled={busy} onClick={() => void toggleActive()}>{user.active ? "Deactivate" : "Reactivate"}</Button></div> : null}</div>
+    </form>}
   </BottomSheet>;
 }
 
@@ -113,28 +192,123 @@ function UsersSection({ shops, notify }: { shops: Shop[]; notify: (message: stri
 function PlaceholderSection({ title }: { title: string }) { return <div className="max-w-[560px] border-y border-rule py-6 text-sm text-muted">{title} settings</div>; }
 
 function CategoriesSection({ notify, onDirtyChange }: { notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
-  const [categories, setCategories] = useState<Category[]>([]); const [newName, setNewName] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  async function load() { try { const response = categoryListResponseSchema.parse(await apiRequest<unknown>("/api/categories?include_inactive=1")); setCategories(response.categories); } catch (caught) { setError(errorText(caught)); } }
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [lensNames, setLensNames] = useState<LensName[]>([]);
+  const [baselineCategories, setBaselineCategories] = useState<Category[]>([]);
+  const [baselineLensNames, setBaselineLensNames] = useState<LensName[]>([]);
+  const [newCategory, setNewCategory] = useState("");
+  const [newLensName, setNewLensName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const validation = useSchemaForm(catalogFormSchema, {
+    categories: diffFormRows(baselineCategories, categories),
+    lens_names: diffFormRows(baselineLensNames, lensNames),
+    new_category: newCategory.trim() || undefined,
+    new_lens: newLensName.trim() || undefined
+  });
+
+  async function load() {
+    try {
+      const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]);
+      const nextCategories = categoryListResponseSchema.parse(categoryPayload).categories;
+      const nextLensNames = lensNameListResponseSchema.parse(lensPayload).lens_names;
+      setCategories(nextCategories); setBaselineCategories(nextCategories);
+      setLensNames(nextLensNames); setBaselineLensNames(nextLensNames);
+    } catch (caught) { setError(errorText(caught)); }
+  }
   useEffect(() => { void load(); }, []);
-  function update(id: string, values: Partial<Category>) { onDirtyChange(true); setCategories((current) => current.map((category) => category.id === id ? { ...category, ...values } : category)); }
-  async function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setError(null); try { if (newName.trim()) { await jsonRequest("/api/categories", "POST", { name: newName.trim(), sort_order: categories.length, active: true }); } await Promise.all(categories.map((category) => jsonRequest("/api/categories", "PATCH", { id: category.id, name: category.name, active: category.active, sort_order: category.sort_order }))); setNewName(""); await load(); onDirtyChange(false); notify("Categories saved"); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
-  return <form className="max-w-[560px] space-y-5 pb-24" onSubmit={(event) => void save(event)}><div className="border-y border-rule">{categories.length === 0 ? <p className="py-5 text-sm text-muted">No categories yet.</p> : categories.map((category) => <div className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0" key={category.id}><Input aria-label="Category name" value={category.name} onChange={(event) => update(category.id, { name: event.target.value })} /><button className={`min-h-11 border px-3 text-sm ${category.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={category.active} onClick={() => update(category.id, { active: !category.active })}>{category.active ? "Active" : "Hidden"}</button></div>)}</div><Input label="New category" value={newName} onChange={(event) => { onDirtyChange(true); setNewName(event.target.value); }} placeholder="Frame, lens, service" />{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" loading={busy}>Save categories</Button></div></form>;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (busy) return; const input = validation.validate(); if (!input) return; setBusy(true); setError(null);
+    try {
+      if (input.new_category) await jsonRequest("/api/categories", "POST", { name: input.new_category, sort_order: categories.length, active: true });
+      if (input.new_lens) await jsonRequest("/api/lens-names", "POST", { name: input.new_lens });
+      await Promise.all([
+        ...input.categories.filter((category) => Object.keys(category).length > 1).map((category) => jsonRequest("/api/categories", "PATCH", category)),
+        ...input.lens_names.filter((lens) => Object.keys(lens).length > 1).map((lens) => jsonRequest("/api/lens-names", "PATCH", lens))
+      ]);
+      setNewCategory(""); setNewLensName(""); validation.reset(); await load(); onDirtyChange(false); notify("Categories and lenses saved");
+    } catch (caught) { validation.acceptServerError(caught); setError(errorText(caught)); } finally { setBusy(false); }
+  }
+
+  function moveCategory(index: number, direction: -1 | 1) {
+    const next = index + direction;
+    if (!categories[next]) return;
+    const reordered = [...categories];
+    const [current] = reordered.splice(index, 1);
+    if (!current) return;
+    reordered.splice(next, 0, current);
+    onDirtyChange(true);
+    setCategories(reordered.map((category, sort_order) => ({ ...category, sort_order })));
+  }
+
+  function moveLensName(index: number, direction: -1 | 1) {
+    const next = index + direction;
+    if (!lensNames[next]) return;
+    const reordered = [...lensNames];
+    const [current] = reordered.splice(index, 1);
+    if (!current) return;
+    reordered.splice(next, 0, current);
+    onDirtyChange(true);
+    setLensNames(reordered.map((lens, sort_order) => ({ ...lens, sort_order })));
+  }
+
+  return <form {...validation.formProps} className="max-w-[720px] space-y-5 pb-24" onSubmit={(event) => void save(event)}>
+    <fieldset disabled={busy} className="space-y-5">
+      <div className="border-y border-rule"><h3 className="py-4 font-medium">Categories</h3>{categories.length === 0 ? <p className="py-5 text-sm text-muted">No categories yet.</p> : categories.map((category, index) => <div className="flex flex-wrap items-center gap-3 border-b border-rule py-3 last:border-b-0" key={category.id}>
+        <Input {...validation.field(`categories.${index}.name`)} label="Category name" maxLength={40} value={category.name} onChange={(event) => { onDirtyChange(true); setCategories((current) => current.map((item) => item.id === category.id ? { ...item, name: event.target.value } : item)); }} />
+        <button className={`min-h-11 border px-3 text-sm ${category.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={category.active} onClick={() => { onDirtyChange(true); setCategories((current) => current.map((item) => item.id === category.id ? { ...item, active: !item.active } : item)); }}>{category.active ? "Active" : "Hidden"}</button>
+        <Button variant="secondary" size="sm" type="button" disabled={index === 0} onClick={() => moveCategory(index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={index === categories.length - 1} onClick={() => moveCategory(index, 1)}>Move down</Button>
+      </div>)}</div>
+      <div className="border-y border-rule"><h3 className="py-4 font-medium">Lens names</h3>{lensNames.length === 0 ? <p className="py-5 text-sm text-muted">No lens names yet.</p> : lensNames.map((lens, index) => <div className="flex flex-wrap items-center gap-3 border-b border-rule py-3 last:border-b-0" key={lens.id}>
+        <Input {...validation.field(`lens_names.${index}.name`)} label="Lens name" maxLength={40} value={lens.name} onChange={(event) => { onDirtyChange(true); setLensNames((current) => current.map((item) => item.id === lens.id ? { ...item, name: event.target.value } : item)); }} />
+        <button className={`min-h-11 border px-3 text-sm ${lens.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={lens.active} onClick={() => { onDirtyChange(true); setLensNames((current) => current.map((item) => item.id === lens.id ? { ...item, active: !item.active } : item)); }}>{lens.active ? "Active" : "Hidden"}</button>
+        <Button variant="secondary" size="sm" type="button" disabled={index === 0} onClick={() => moveLensName(index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={index === lensNames.length - 1} onClick={() => moveLensName(index, 1)}>Move down</Button>
+      </div>)}</div>
+      <div className="grid gap-4 sm:grid-cols-2"><Input {...validation.field("new_category")} label="New category" maxLength={40} value={newCategory} onChange={(event) => { onDirtyChange(true); setNewCategory(event.target.value); }} placeholder="Frame, lens, service" /><Input {...validation.field("new_lens")} label="New lens name" maxLength={40} value={newLensName} onChange={(event) => { onDirtyChange(true); setNewLensName(event.target.value); }} placeholder="Clear, blue cut" /></div>
+    </fieldset>
+    {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" loading={busy}>Save categories and lenses</Button></div>
+  </form>;
 }
 
 function BrandingSection({ notify, onDirtyChange }: { notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
   const { theme, setTheme } = useTheme(); const [draft, setDraft] = useState<ThemeUpdate>({ appName: theme.appName, accent: theme.accent, radius: theme.radius, font: theme.font, defaultMode: theme.defaultMode, logoDataUrl: theme.logoDataUrl }); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   useEffect(() => setDraft({ appName: theme.appName, accent: theme.accent, radius: theme.radius, font: theme.font, defaultMode: theme.defaultMode, logoDataUrl: theme.logoDataUrl }), [theme]);
-  const redReserved = isDangerHue(draft.accent); const contrast = hasThemeAccentContrast(draft.accent) && !redReserved; const light = accentForSurface(draft.accent, "light"); const dark = accentForSurface(draft.accent, "dark");
-  async function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setError(null); try { const value = themeSchema.parse(await jsonRequest<unknown>("/api/settings/theme", "PUT", themeUpdateSchema.parse(draft))); setTheme(value); onDirtyChange(false); notify("Branding saved"); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
-  return <form className="max-w-[560px] space-y-5 pb-24" onSubmit={(event) => void save(event)}><Input label="App name" required value={draft.appName} onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, appName: event.target.value }); }} /><Field label="Accent colour"><ColorInput value={draft.accent} showText onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, accent: event.target.value }); }} /></Field>{redReserved ? <p className="text-sm text-danger" role="alert">Red is reserved for warnings. Pick another color.</p> : null}<Select label="Default mode" value={draft.defaultMode} onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, defaultMode: event.target.value as ThemeUpdate["defaultMode"] }); }}><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></Select><LogoPicker value={draft.logoDataUrl} onChange={(value) => { onDirtyChange(true); setDraft({ ...draft, logoDataUrl: value }); }} /><div className="grid gap-4 sm:grid-cols-2"><div className="border border-rule p-4" style={{ borderTopColor: light ?? undefined }}><p className="font-semibold">Light preview</p><Button className="mt-4" variant="primary" style={{ background: light ?? undefined, color: bestContrastText(light ?? "") ?? undefined }} type="button">Primary action</Button></div><div className="border border-rule p-4" style={{ borderTopColor: dark ?? undefined }}><p className="font-semibold">Dark preview</p><Button className="mt-4" variant="primary" style={{ background: dark ?? undefined, color: bestContrastText(dark ?? "") ?? undefined }} type="button">Primary action</Button></div></div>{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" disabled={busy || !contrast} loading={busy}>Save branding</Button></div></form>;
+  const validation = useSchemaForm(themeUpdateSchema, draft);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const light = accentForSurface(draft.accent, "light"); const dark = accentForSurface(draft.accent, "dark");
+  async function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (busy || logoBusy) return; const input = validation.validate(); if (!input) return; setBusy(true); setError(null); try { const value = themeSchema.parse(await jsonRequest<unknown>("/api/settings/theme", "PUT", input)); setTheme(value); onDirtyChange(false); notify("Branding saved"); } catch (caught) { validation.acceptServerError(caught); setError(errorText(caught)); } finally { setBusy(false); } }
+  return <form {...validation.formProps} className="max-w-[560px] space-y-5 pb-24" onSubmit={(event) => void save(event)}>
+    <fieldset disabled={busy} className="space-y-5">
+      <Input {...validation.field("appName")} label="App name" required maxLength={40} value={draft.appName} onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, appName: event.target.value }); }} />
+      <Field label="Accent colour"><ColorInput {...validation.field("accent")} value={draft.accent} showText onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, accent: event.target.value }); }} />{validation.errors.accent ? <span className="mt-1 block text-sm text-danger">{validation.errors.accent}</span> : null}</Field>
+      <Select {...validation.field("defaultMode")} label="Default mode" value={draft.defaultMode} onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, defaultMode: event.target.value as ThemeUpdate["defaultMode"] }); }}><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></Select>
+      <div data-validation-field="logoDataUrl" tabIndex={-1} onBlur={validation.field("logoDataUrl").onBlur}><LogoPicker value={draft.logoDataUrl} onBusyChange={setLogoBusy} onChange={(value) => { onDirtyChange(true); setDraft({ ...draft, logoDataUrl: value }); }} />{validation.errors.logoDataUrl ? <p className="text-sm text-danger">{validation.errors.logoDataUrl}</p> : null}</div>
+    </fieldset>
+    <div className="grid gap-4 sm:grid-cols-2">{([["Light", light], ["Dark", dark]] as const).map(([label, color]) => <div key={label} className="border border-rule p-4" style={{ borderTopColor: color ?? undefined }}><p className="font-semibold">{label} preview</p><Button className="mt-4" variant="primary" style={{ background: color ?? undefined, color: bestContrastText(color ?? "") ?? undefined }} type="button">Primary action</Button></div>)}</div>
+    {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" disabled={logoBusy} loading={busy}>Save branding</Button></div>
+  </form>;
 }
 
 function DataAuditSection() {
   const [entries, setEntries] = useState<AuditEntry[]>([]); const [nextCursor, setNextCursor] = useState<string | null>(null); const [from, setFrom] = useState(""); const [to, setTo] = useState(""); const [action, setAction] = useState(""); const [userId, setUserId] = useState(""); const [users, setUsers] = useState<AdminUser[]>([]); const [error, setError] = useState<string | null>(null); const [loading, setLoading] = useState(false);
-  async function load(reset = true) { setLoading(true); setError(null); try { const params = new URLSearchParams({ limit: "25" }); if (!reset && nextCursor) params.set("offset", nextCursor); if (from) params.set("from", from); if (to) params.set("to", to); if (action) params.set("action", action); if (userId) params.set("user", userId); const payload = auditResponseSchema.parse(await apiRequest<unknown>(`/api/audit?${params.toString()}`)); const cursor = (payload as typeof payload & { next_cursor?: string | null }).next_cursor ?? null; setEntries((current) => reset ? payload.audit : [...current, ...payload.audit]); setNextCursor(cursor); } catch (caught) { setError(errorText(caught)); } finally { setLoading(false); } }
+  const filters = { from: from || undefined, to: to || undefined, action: action.trim() || undefined, user: userId || undefined };
+  const validation = useSchemaForm(auditQuerySchema, filters);
+  async function load(reset = true) { const parsed = auditQuerySchema.safeParse({ ...filters, limit: "25", offset: !reset && nextCursor ? nextCursor : undefined }); if (!parsed.success) { setLoading(false); return; } setLoading(true); setError(null); try { const params = new URLSearchParams(); for (const [key, value] of Object.entries(parsed.data)) if (value !== undefined) params.set(key, String(value)); const payload = auditResponseSchema.parse(await apiRequest<unknown>(`/api/audit?${params.toString()}`)); const cursor = payload.next_cursor ?? null; setEntries((current) => reset ? payload.audit : [...current, ...payload.audit]); setNextCursor(cursor); } catch (caught) { validation.acceptServerError(caught); setError(errorText(caught)); } finally { setLoading(false); } }
   useEffect(() => { void apiRequest<{ users: AdminUser[] }>("/api/users").then((response) => setUsers(response.users)).catch(() => undefined); }, []);
   useEffect(() => { void load(true); }, [from, to, action, userId]);
-  return <div className="max-w-[1100px] space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button variant="secondary" size="sm" type="button" onClick={() => { window.location.href = "/api/export/audit.csv"; }}>Export audit</Button><Button variant="secondary" size="sm" type="button" onClick={() => { window.location.href = "/api/export/sales.csv"; }}>Export sales</Button></div><p className="text-xs text-muted">Newest changes first</p></div><div className="grid gap-3 border-y border-rule py-4 sm:grid-cols-4"><Input label="From" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /><Input label="To" type="date" value={to} onChange={(event) => setTo(event.target.value)} /><Input label="Action" placeholder="shop.archive" value={action} onChange={(event) => setAction(event.target.value)} /><Select label="User" value={userId} onChange={(event) => setUserId(event.target.value)}><option value="">All users</option>{users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}</Select></div>{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="overflow-x-auto border-y border-rule"><div className="hidden grid-cols-[1.2fr_1.2fr_1.2fr_1fr_2fr] gap-4 border-b border-rule px-3 py-3 text-xs font-semibold text-muted md:grid"><span>Time</span><span>User</span><span>Action</span><span>Shop</span><span>Details</span></div>{entries.length === 0 && !loading ? <p className="px-3 py-6 text-sm text-muted">No audit entries match these filters.</p> : entries.map((entry) => <details className="border-b border-rule last:border-b-0" key={entry.id}><summary className="grid cursor-pointer list-none grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-3 py-4 text-sm md:grid-cols-[1.2fr_1.2fr_1.2fr_1fr_2fr] md:items-center"><span>{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(entry.at))}</span><span>{entry.user_name ?? "System"}</span><span>{entry.action}</span><span>{entry.shop_name ?? "—"}</span><span className="truncate text-muted">{entry.meta_json ?? "—"}</span></summary><pre className="overflow-x-auto border-t border-rule bg-surface px-3 py-3 text-xs text-muted">{entry.meta_json ?? "No details"}</pre></details>)}</div>{nextCursor ? <Button className="w-full sm:w-auto" variant="secondary" type="button" disabled={loading} onClick={() => void load(false)}>{loading ? "Loading" : "Load more"}</Button> : null}</div>;
+  return <div className="max-w-[1100px] space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex gap-2"><Button variant="secondary" size="sm" type="button" onClick={() => { window.location.href = "/api/export/audit.csv"; }}>Export audit</Button><Button variant="secondary" size="sm" type="button" onClick={() => { window.location.href = "/api/export/sales.csv"; }}>Export sales</Button></div><p className="text-xs text-muted">Newest changes first</p></div>
+    <form {...validation.formProps} className="grid gap-3 border-y border-rule py-4 sm:grid-cols-4" onSubmit={(event) => { event.preventDefault(); if (!loading && validation.validate()) void load(true); }}>
+      <Input {...validation.field("from")} label="From" type="date" max={to || undefined} value={from} onChange={(event) => setFrom(event.target.value)} />
+      <Input {...validation.field("to")} label="To" type="date" min={from || undefined} value={to} onChange={(event) => setTo(event.target.value)} />
+      <Input {...validation.field("action")} label="Action" maxLength={60} placeholder="shop.archive" value={action} onChange={(event) => setAction(event.target.value)} />
+      <Select {...validation.field("user")} label="User" value={userId} onChange={(event) => setUserId(event.target.value)}><option value="">All users</option>{users.map((user) => <option key={user.id} value={user.id}>{user.name}</option>)}</Select>
+    </form>
+    {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
+    {validation.valid ? <><div className="overflow-x-auto border-y border-rule"><div className="hidden grid-cols-[1.2fr_1.2fr_1.2fr_1fr_2fr] gap-4 border-b border-rule px-3 py-3 text-xs font-semibold text-muted md:grid"><span>Time</span><span>User</span><span>Action</span><span>Shop</span><span>Details</span></div>{entries.length === 0 && !loading ? <p className="px-3 py-6 text-sm text-muted">No audit entries match these filters.</p> : entries.map((entry) => <details className="border-b border-rule last:border-b-0" key={entry.id}><summary className="grid cursor-pointer list-none grid-cols-[1fr_auto] gap-x-4 gap-y-1 px-3 py-4 text-sm md:grid-cols-[1.2fr_1.2fr_1.2fr_1fr_2fr] md:items-center"><span>{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(entry.at))}</span><span>{entry.user_name ?? "System"}</span><span>{entry.action}</span><span>{entry.shop_name ?? "—"}</span><span className="truncate text-muted">{entry.meta_json ?? "—"}</span></summary><pre className="overflow-x-auto border-t border-rule bg-surface px-3 py-3 text-xs text-muted">{entry.meta_json ?? "No details"}</pre></details>)}</div>{nextCursor ? <Button className="w-full sm:w-auto" variant="secondary" type="button" disabled={loading} onClick={() => void load(false)}>{loading ? "Loading" : "Load more"}</Button> : null}</> : null}
+  </div>;
 }
 
 export function SettingsWorkspacePage() {

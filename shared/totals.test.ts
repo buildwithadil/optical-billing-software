@@ -2,13 +2,11 @@ import { describe, expect, test } from "vitest";
 import { MAX_LINE_PAISE, MAX_SALE_ITEMS } from "./money";
 import { calculateSaleTotals } from "./totals";
 
-const line = (name: string, price: number, rate: number, qty = 1) => ({
+const line = (_name: string, price: number, rate: number, qty = 1) => ({
   category_name: "Lens",
-  name,
   qty,
   unit_price_paise: price,
-  gst_rate_bp: rate,
-  hsn: "9001"
+  gst_rate_bp: rate
 });
 
 describe("sale totals", () => {
@@ -80,7 +78,7 @@ describe("sale totals", () => {
     expect(result.round_off_paise).toBe(-39);
   });
 
-  test("caps discounts at subtotal and rounds final totals to a rupee", () => {
+  test("rounds final totals to a rupee", () => {
     const result = calculateSaleTotals({
       lines: [line("Small", 149, 0)],
       discount: { type: "percent", percent_bp: 0 },
@@ -92,16 +90,36 @@ describe("sale totals", () => {
     expect(result.round_off_paise).toBe(-49);
   });
 
-  test("does not allocate a discount to a zero-value line", () => {
-    const result = calculateSaleTotals({
+  test("rejects zero-value item prices", () => {
+    expect(() => calculateSaleTotals({
       lines: [line("Free", 0, 1200), line("Paid", 101, 0)],
       discount: { type: "amount", amount_paise: 1 },
       gst_applied: false,
       tax_inclusive: true,
       tax_split: "cgst_sgst"
+    })).toThrow(/positive/u);
+  });
+
+  test("rejects an amount discount above the subtotal instead of capping it", () => {
+    expect(() => calculateSaleTotals({
+      lines: [line("Paid", 101, 0)],
+      discount: { type: "amount", amount_paise: 102 },
+      gst_applied: false,
+      tax_inclusive: true,
+      tax_split: "cgst_sgst"
+    })).toThrow(/subtotal/u);
+  });
+
+  test("allows a discount equal to the subtotal", () => {
+    const result = calculateSaleTotals({
+      lines: [line("Paid", 101, 0)],
+      discount: { type: "amount", amount_paise: 101 },
+      gst_applied: false,
+      tax_inclusive: true,
+      tax_split: "cgst_sgst"
     });
-    expect(result.lines.map((item) => item.discount_paise)).toEqual([0, 1]);
-    expect(result.lines[0].line_total_paise).toBe(0);
+    expect(result.discount_paise).toBe(101);
+    expect(result.total_paise).toBe(0);
   });
 
   test("uses the requested IGST split for every taxable rate", () => {

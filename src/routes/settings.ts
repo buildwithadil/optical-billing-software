@@ -1,6 +1,6 @@
 import { BlazeError, Router } from "blazefw";
 import type { Handler } from "blazefw";
-import { defaultTheme, generalSettingsSchema, themeUpdateSchema } from "../../shared/schemas";
+import { defaultTheme, generalSettingsInputSchema, themeUpdateSchema } from "../../shared/schemas";
 import { accentForSurface, bestContrastText } from "../../shared/theme";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
@@ -63,7 +63,7 @@ const putGeneral: Handler<Env> = async (req, res) => {
   const user = getAuthenticatedUser(req);
   if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
 
-  const value = await parseJson(req, generalSettingsSchema);
+  const value = await parseJson(req, generalSettingsInputSchema);
   const at = new Date().toISOString();
   await req.env.DB.batch([
     settingUpsertStatement(req.env, "general", value, user.id, at),

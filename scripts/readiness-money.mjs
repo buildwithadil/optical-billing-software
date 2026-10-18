@@ -11,7 +11,7 @@ for (let index = 0; index < 10; index++) {
   const shop = taxable ? fixture.gst : fixture.plain;
   await api("PATCH", "/api/shops", { id: shop.id, tax_inclusive: inclusive });
   await api("PATCH", `/api/customers/${fixture.customer.id}`, { state_code: interstate ? "29" : "27" });
-  const items = Array.from({ length: 2 + random(3) }, () => ({ category_name: "Frame", name: "Independent money case", qty: 1 + random(4), unit_price_paise: 101 + random(900000), ...(taxable ? { gst_rate_bp: random(5001), hsn: "9003" } : {}) }));
+  const items = Array.from({ length: 2 + random(3) }, () => ({ category_name: "Frame", qty: 1 + random(4), unit_price_paise: 101 + random(900000), ...(taxable ? { gst_rate_bp: random(5001) } : {}) }));
   const grosses = items.map((item) => BigInt(item.qty) * BigInt(item.unit_price_paise));
   const subtotal = grosses.reduce((a, b) => a + b, 0n);
   const discount = index % 2 ? { type: "percent", percent_bp: random(4001) } : { type: "amount", amount_paise: random(1001) };

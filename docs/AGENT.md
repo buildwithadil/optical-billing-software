@@ -59,7 +59,7 @@ If a task seems to need one of these, stop and ask.
 ├─ AGENT.md  PROMPTS.md  SCHEMA.sql
 ├─ wrangler.toml
 ├─ package.json
-├─ migrations/            # 0001_init.sql, 0002_... (never edit applied ones)
+├─ migrations/            # 0001_init.sql, 0002_..., 0003_... (never edit applied ones)
 ├─ shared/                # pure TS used by BOTH worker and web
 │   ├─ money.ts           # paise helpers, formatting
 │   ├─ gst.ts             # tax calculation (pure, tested)
@@ -94,7 +94,8 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 | View customers + their history | yes | yes (customers are shared across shops) |
 | View sales | all shops | assigned shops only |
 | Cancel a sale / record a refund | yes | **no** |
-| Shops, users, categories, theme, invoice settings | yes | **no (no access, API returns 403)** |
+| Shops, users, theme, invoice settings | yes | **no (no access, API returns 403)** |
+| Category/lens-name create and rename | yes | yes; hide/unhide and reorder remain admin-only |
 | Reports (day summary, dues) | all shops | own shop(s), day view |
 | Export / backup | yes | no |
 | Audit log | yes | no |
@@ -112,7 +113,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 - Sale ID is a **client-generated UUID** (idempotency key). A retried request with the same ID returns the existing sale and never creates a duplicate.
 - Sale creation is **one atomic `DB.batch([...])`**: (1) increment `invoice_counters`, (2) insert sale using the counter value via subquery, (3) insert items, (4) insert first payment (if any), (5) insert audit row. If anything fails, the whole batch rolls back (no counter gap).
 - **Never delete** sales or payments. Cancel instead (admin only): status → `cancelled`, reason required, number stays used and printed as CANCELLED.
-- **Snapshots:** the sale stores a JSON snapshot of the shop (name, address, phone, GSTIN, logo, footer/terms, invoice style) and of the customer, plus per-item category/name/price/HSN/rate. Changing settings later **must never change an old bill.**
+- **Snapshots:** save shop/customer details, `paper_format`, `billed_by`, category/lens names, prices and tax rates. New item `name` equals the category; legacy item names remain a secondary label. Settings/catalog renames never change old bills. Legacy HSN columns are unused.
 
 ### 5.2 Payments (advance + balance)
 - Methods: `cash` or `upi` only.
@@ -134,7 +135,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 
 ### 5.4 GST (optional, per shop)
 - **GST is applied only if the shop's `gstin` is filled.** If empty: no GST calculation, no GST lines, no GSTIN, no HSN, and the document is titled **"Invoice"**. Do not mention GST anywhere on the bill.
-- If `gstin` is filled: document title **"Tax Invoice"**, show GSTIN, HSN per line, and the tax breakup.
+- If `gstin` is filled: document title **"Tax Invoice"**, show GSTIN and tax breakup. Never render HSN on any invoice.
 - GST rates are typed per item in basis points (1200 = 12%). Do **not** hard-code any rate.
 - Shop setting `tax_inclusive` (default true): prices include GST (back-calculate) or GST is added on top.
 - Split: CGST + SGST by default (intra-state). Use IGST only if the shop's state code and the customer's state code are both set and differ.
@@ -180,7 +181,7 @@ Settings & admin (admin only unless noted)
 - `GET/PUT /settings/general` (app name and invoice defaults)
 - `GET/POST/PATCH /shops` (`GET` returns only accessible shops for shopkeepers, with public fields)
 - `GET/POST/PATCH /users`, `POST /users/:id/reset-password`, `PUT /users/:id/shops`
-- `GET /categories` (all roles: active category names), `POST/PATCH /categories` (admin)
+- `GET/POST/PATCH /categories` and `/lens-names`: both roles can read active names, create and rename; admin can request all, hide/unhide and reorder. Names are trimmed, 2–40 characters, case-insensitively unique. Duplicate creates return the existing record; conflicting renames return 409.
 
 Operations
 - `GET /customers?q=&cursor=`, `POST /customers`, `GET /customers/:id` (with history), `PATCH /customers/:id`
@@ -195,7 +196,7 @@ Operations
 Conventions
 - Success: JSON body. Errors: `{ "error": "message", "code": "SNAKE_CASE", "fields"?: {...} }` with correct status (400/401/403/404/409/422/500).
 - Pagination: cursor-based, default 25, max 100. Always `LIMIT`. Never `SELECT *` on lists without a limit.
-- Validate every body/query with Zod from `shared/schemas.ts`.
+- Validate writes/queries and web forms with Zod from `shared/schemas.ts`; validation returns 422 `{error, code:"VALIDATION", fields}`. Forms show blur/submit errors and focus the first error. Stored-record reads stay permissive; PATCH validates only changed fields. Password change/reset requires confirmation and the target user's role policy.
 - Use prepared statements with `.bind()` only. **No string-concatenated SQL.**
 
 ---
@@ -235,7 +236,7 @@ Conventions
 - Admin picks accent color, app name, logo, corner style (soft / round), font (system / Inter), default mode (auto / light / dark).
 - Derive hover/tint/ring colors from the single accent with `color-mix()`. **Enforce a contrast check** (WCAG AA) and block unreadable accent choices.
 - Theme is loaded from `GET /api/settings/theme` at startup and **cached in localStorage** to avoid a color flash.
-- **Invoice branding is per shop**: logo, accent, header/footer text, paper size (A4 / thermal 80 mm).
+- **Invoice branding is per shop**: logo, accent, header/footer text, paper format (5×7 portrait / A4 / thermal 80 mm).
 - Logos are stored as a **small base64 data URL in D1** (client-side resized to ≤ 300 px, ≤ 150 KB). No R2.
 
 **Screens**
@@ -243,10 +244,10 @@ Conventions
 2. **Home** — big **New sale** button, today's total for the active shop, **Dues** list (customers with balance), recent sales, search. Shop switcher only if the user has several shops.
 3. **Sale wizard** (full-screen steps, back-safe, sticky total bar):
    1. Customer (search-as-you-type; inline "Add new" = name + phone)
-   2. Items (category name → item name → price; add multiple; optional lens name)
+   2. Items (inline category/lens comboboxes → price → quantity; GST percentage only for GST shops)
    3. Prescription (R/L grid, "last Rx", "copy R→L", "More" collapsed)
    4. Payment (Full / Advance segmented; Cash / UPI segmented; amount; QR for UPI)
-   5. Done — invoice preview, **Print / Save PDF**, WhatsApp share, "New sale"
+   5. Done — invoice preview, **Print / Save PDF**, **Share invoice**, "New sale"
 4. **Sale detail** — items, Rx, payments timeline, **Collect balance** button, Print.
 5. **Customers** — list/search, customer detail with history, add Rx.
 6. **Reports** — day summary (cash vs UPI), dues.
@@ -269,11 +270,11 @@ Not a full offline-first sync. Required behavior:
 
 ## 11. Invoice & printing
 
-- Render the invoice as a dedicated **print-optimised page/component** (print CSS, `@page` size from the shop's paper setting). "Print / Save PDF" calls `window.print()`; the user saves as PDF from the dialog. No server PDF.
-- Content (top to bottom): shop logo + name + address + phone; GSTIN **only if GST applied**; document title (**Invoice** / **Tax Invoice**; **CANCELLED** watermark if cancelled); invoice no + date; customer name + phone; items table (name, details, qty, rate, amount; **HSN + tax columns only if GST applied**); discount; tax breakup (**only if GST applied**); round-off; **Total**; payments received (date, method, amount); **Paid** and **Balance due**; prescription block (R/L SPH CYL AXIS ADD + PD) when the sale has one; footer/terms text; "Thank you".
+- Render the invoice as a dedicated **print-optimised page/component** (print CSS, `@page` size from the shop's paper format: 5×7 portrait, A4 or thermal 80 mm). "Print / Save PDF" calls `window.print()`; the user saves as PDF from the dialog. No server PDF.
+- Content: shop identity, conditional GSTIN/Tax Invoice, CANCELLED mark, invoice no/date, Billed by, customer, category + muted lens/legacy name, qty/rate/amount (tax only for GST), discounts/totals, payments/paid/balance, optional prescription and footer. No HSN. Received by is sale-detail-only.
 - All values come from the **sale snapshot**, never live settings.
 - Also produce a compact **thermal 80 mm** layout.
-- WhatsApp share: a `https://wa.me/<phone>?text=...` link with invoice number, total, paid and balance (no PDF attachment).
+- Share invoice lazily loads jsPDF + embedded Inter TTF, draws a vector snapshot PDF (5X7 = 360×504 pt), then shares the file or downloads it with “PDF saved.” Cancellation is silent; no app-specific share link.
 
 ---
 

@@ -1,84 +1,65 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { categoryInputSchema, type Category } from "../../../shared/schemas";
+import { categoryInputSchema, lensNameInputSchema, type Category, type LensName } from "../../../shared/schemas";
 import { ApiError, jsonRequest } from "../lib/api";
-import { Badge, Button, Checkbox, EmptyState, Input } from "../components/ui";
+import { Badge, Button, EmptyState, Input, Select } from "../components/ui";
 
-function errorText(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Something went wrong. Please try again.";
+function errorText(error: unknown): string { return error instanceof ApiError ? error.message : "Something went wrong. Please try again."; }
+
+interface CatalogSettingsProps {
+  categories: Category[];
+  lensNames?: LensName[];
+  onChange: () => Promise<void>;
+  notify: (message: string) => void;
 }
 
-export function CategorySettings({ categories, onChange, notify }: { categories: Category[]; onChange: () => Promise<void>; notify: (message: string) => void }) {
-  const [name, setName] = useState("");
-  const [active, setActive] = useState(true);
+export function CategorySettings({ categories, lensNames = [], onChange, notify }: CatalogSettingsProps) {
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryKind, setCategoryKind] = useState<Category["kind"]>("other");
+  const [categoryRequiresRx, setCategoryRequiresRx] = useState(false);
+  const [lensName, setLensName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingName, setEditingName] = useState("");
-  const ordered = useMemo(() => [...categories].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name)), [categories]);
+  const [editing, setEditing] = useState<{ kind: "category" | "lens"; id: string; name: string } | null>(null);
+  const orderedCategories = useMemo(() => [...categories].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name)), [categories]);
+  const orderedLensNames = useMemo(() => [...lensNames].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name)), [lensNames]);
 
-  async function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
+  async function addCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(null);
     try {
-      const input = categoryInputSchema.parse({ name, active, sort_order: ordered.length ? ordered[ordered.length - 1].sort_order + 1 : 0 });
-      await jsonRequest("/api/categories", "POST", input);
-      setName("");
-      setActive(true);
-      notify("Category added");
-      await onChange();
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
+      const input = categoryInputSchema.parse({ name: categoryName, kind: categoryKind, requires_rx: categoryRequiresRx, sort_order: orderedCategories.length ? orderedCategories[orderedCategories.length - 1].sort_order + 1 : 0, active: true });
+      await jsonRequest("/api/categories", "POST", input); setCategoryName(""); setCategoryKind("other"); setCategoryRequiresRx(false); notify("Category added"); await onChange();
+    } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); }
   }
 
-  async function patch(category: Category, values: { active?: boolean; sort_order?: number; name?: string }) {
-    setBusy(true);
-    setError(null);
+  async function addLensName(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(null);
     try {
-      await jsonRequest("/api/categories", "PATCH", { id: category.id, ...values });
-      if (values.name !== undefined) { setEditingId(null); setEditingName(""); }
-      notify(values.name !== undefined ? "Category name saved" : values.active === undefined ? "Category order saved" : "Category status updated");
-      await onChange();
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
+      await jsonRequest("/api/lens-names", "POST", lensNameInputSchema.parse({ name: lensName })); setLensName(""); notify("Lens name added"); await onChange();
+    } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); }
   }
 
-  async function move(index: number, direction: -1 | 1) {
-    if (!ordered[index + direction]) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const reordered = [...ordered];
-      const [current] = reordered.splice(index, 1);
-      if (!current) return;
-      reordered.splice(index + direction, 0, current);
-      await Promise.all(reordered.map((category, nextIndex) => jsonRequest("/api/categories", "PATCH", { id: category.id, sort_order: nextIndex })));
-      notify("Category order saved");
-      await onChange();
-    } catch (caught) {
-      setError(errorText(caught));
-    } finally {
-      setBusy(false);
-    }
+  async function patch(kind: "category" | "lens", id: string, values: Record<string, unknown>, message: string) {
+    setBusy(true); setError(null);
+    try { await jsonRequest(kind === "category" ? "/api/categories" : "/api/lens-names", "PATCH", { id, ...values }); setEditing(null); notify(message); await onChange(); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); }
   }
 
-  return <div className="space-y-8">
-    <form className="rounded-token border border-border bg-bg/50 p-5" onSubmit={(event) => void add(event)}>
-      <h3 className="font-medium">Add category</h3>
-      <div className="mt-4 flex flex-wrap items-end gap-4"><Input label="Name" required value={name} onChange={(event) => setName(event.target.value)} /><Checkbox checked={active} onChange={(event) => setActive(event.target.checked)}>Active</Checkbox><Button variant="primary" type="submit" loading={busy}>Add category</Button></div>
-    </form>
-    {error ? <p className="rounded-token border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert">{error}</p> : null}
-    {ordered.length === 0 ? <EmptyState title="No categories yet" description="Add the first category name for sale entry." /> : <div className="space-y-2">
-      {ordered.map((category, index) => <article key={category.id} className="flex flex-wrap items-center justify-between gap-3 rounded-token border border-border bg-surface p-4">
-        <div className="min-w-0 flex-1">{editingId === category.id ? <div className="flex flex-wrap items-end gap-2"><Input label="Category name" value={editingName} onChange={(event) => setEditingName(event.target.value)} /><Button variant="primary" size="sm" type="button" disabled={busy || !editingName.trim()} onClick={() => void patch(category, { name: editingName })}>Save name</Button><Button variant="secondary" size="sm" type="button" onClick={() => setEditingId(null)}>Cancel</Button></div> : <><p className="font-medium">{category.name}</p><p className="mt-1 text-xs text-muted">Position {index + 1} · {category.active ? "Shown in sales" : "Hidden from sales"}</p></>}</div>
-        <div className="flex flex-wrap items-center gap-2"><Badge variant={category.active ? "paid" : "cancelled"}>{category.active ? "Active" : "Inactive"}</Badge>{editingId !== category.id ? <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => { setEditingId(category.id); setEditingName(category.name); }}>Edit name</Button> : null}<Button variant="secondary" size="sm" type="button" disabled={busy || index === 0} onClick={() => void move(index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={busy || index === ordered.length - 1} onClick={() => void move(index, 1)}>Move down</Button><Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => void patch(category, { active: !category.active })}>{category.active ? "Deactivate" : "Activate"}</Button></div>
-      </article>)}
-    </div>}
-  </div>;
+  async function move(kind: "category" | "lens", index: number, direction: -1 | 1) {
+    const ordered = kind === "category" ? orderedCategories : orderedLensNames;
+    const next = ordered[index + direction];
+    const current = ordered[index];
+    if (!current || !next) return;
+    const reordered = [...ordered]; const [removed] = reordered.splice(index, 1); if (!removed) return; reordered.splice(index + direction, 0, removed);
+    setBusy(true); setError(null);
+    try {
+      await Promise.all(reordered.map((item, nextIndex) => jsonRequest(kind === "category" ? "/api/categories" : "/api/lens-names", "PATCH", { id: item.id, sort_order: nextIndex })));
+      notify(`${kind === "category" ? "Category" : "Lens name"} order saved`); await onChange();
+    } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); }
+  }
+
+  function list(kind: "category" | "lens") {
+    const ordered = kind === "category" ? orderedCategories : orderedLensNames;
+    return ordered.length === 0 ? <EmptyState title={kind === "category" ? "No categories yet" : "No lens names yet"} description={`Add ${kind === "category" ? "a category" : "a lens name"} for sale entry.`} /> : <div className="space-y-2">{ordered.map((item, index) => <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-token border border-border bg-surface p-4"><div className="min-w-0 flex-1">{editing?.kind === kind && editing.id === item.id ? <div className="flex flex-wrap items-end gap-2"><Input label={`${kind === "category" ? "Category" : "Lens"} name`} value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /><Button variant="primary" size="sm" type="button" disabled={busy || !editing.name.trim()} onClick={() => void patch(kind, item.id, { name: editing.name }, `${kind === "category" ? "Category" : "Lens name"} renamed`)}>Save name</Button><Button variant="secondary" size="sm" type="button" onClick={() => setEditing(null)}>Cancel</Button></div> : <><p className="font-medium">{item.name}</p><p className="mt-1 text-xs text-muted">Position {index + 1} · {item.active ? "Shown in sales" : "Hidden from sales"}{kind === "category" && "kind" in item ? ` · ${item.kind}` : ""}</p></>}</div><div className="flex flex-wrap items-center gap-2"><Badge variant={item.active ? "paid" : "cancelled"}>{item.active ? "Active" : "Hidden"}</Badge>{editing?.id !== item.id ? <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => setEditing({ kind, id: item.id, name: item.name })}>Rename</Button> : null}<Button variant="secondary" size="sm" type="button" disabled={busy || index === 0} onClick={() => void move(kind, index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={busy || index === ordered.length - 1} onClick={() => void move(kind, index, 1)}>Move down</Button><Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => void patch(kind, item.id, { active: !item.active }, item.active ? "Hidden from sales" : "Shown in sales")}>{item.active ? "Hide" : "Show"}</Button></div></article>)}</div>;
+  }
+
+  return <div className="space-y-8"><div><h3 className="font-display text-xl font-bold">Categories &amp; lenses</h3><p className="mt-2 text-sm text-muted">Manage the names that appear while creating a sale.</p></div>{error ? <p className="rounded-token border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert">{error}</p> : null}<section className="space-y-4"><form className="rounded-token border border-border bg-bg/50 p-5" onSubmit={(event) => void addCategory(event)}><h3 className="font-medium">Add category</h3><div className="mt-4 grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px_auto] sm:items-end"><Input label="Category name" required value={categoryName} onChange={(event) => setCategoryName(event.target.value)} /><Select label="Type" value={categoryKind} onChange={(event) => setCategoryKind(event.target.value as Category["kind"])}><option value="other">Other</option><option value="frame">Frame</option><option value="lens">Lens</option><option value="contact_lens">Contact lens</option><option value="sunglasses">Sunglasses</option><option value="accessory">Accessory</option><option value="service">Service</option></Select><Button variant="primary" type="submit" loading={busy}>Add category</Button></div><label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={categoryRequiresRx} onChange={(event) => setCategoryRequiresRx(event.target.checked)} /> Requires prescription</label></form>{list("category")}</section><section className="space-y-4"><form className="rounded-token border border-border bg-bg/50 p-5" onSubmit={(event) => void addLensName(event)}><h3 className="font-medium">Add lens name</h3><div className="mt-4 flex flex-wrap items-end gap-4"><Input label="Lens name" required minLength={2} maxLength={40} value={lensName} onChange={(event) => setLensName(event.target.value)} /><Button variant="primary" type="submit" loading={busy}>Add lens name</Button></div></form>{list("lens")}</section></div>;
 }

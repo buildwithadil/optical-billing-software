@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { customerDetailSchema, customerSchema, type CustomerDetail } from "../../../shared/schemas";
+import { customerDetailSchema, customerSchema, customerPatchSchema, type CustomerDetail } from "../../../shared/schemas";
 import { formatINR } from "../../../shared/money";
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { formatAxis, formatRxValue, type PrescriptionInput } from "../../../shared/rx";
 import { RxForm, emptyPrescription } from "../components/RxForm";
 import { Badge, Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton, Textarea } from "../components/ui";
+import { useSchemaForm } from "../hooks/useSchemaForm";
+import { diffFormValues } from "../lib/form-validation";
 
 function displayDate(value: string): string { return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(value)); }
 function errorText(error: unknown): string { if (error instanceof ApiError) { const fields = error.fields ? Object.values(error.fields).join(" ") : ""; return fields ? `${error.message}: ${fields}` : error.message; } return "Unable to load this customer. Please try again."; }
@@ -24,7 +26,19 @@ export function CustomerDetailPage() {
 
 function EditCustomerForm({ customer, busy, error, onSave }: { customer: CustomerDetail["customer"]; busy: boolean; error: string | null; onSave: (value: Partial<CustomerDetail["customer"]>) => void }) {
   const [name, setName] = useState(customer.name); const [phone, setPhone] = useState(customer.phone); const [email, setEmail] = useState(customer.email ?? ""); const [address, setAddress] = useState(customer.address ?? ""); const [notes, setNotes] = useState(customer.notes ?? "");
-  return <form className="max-w-[560px] space-y-4" onSubmit={(event) => { event.preventDefault(); onSave({ name, phone, email: email || null, address: address || null, notes: notes || null }); }}><Input label="Name" required value={name} onChange={(event) => setName(event.target.value)} /><Input label="Phone" required value={phone} onChange={(event) => setPhone(event.target.value)} /><Input label="Email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} /><Textarea label="Address" value={address} onChange={(event) => setAddress(event.target.value)} /><Textarea label="Notes" value={notes} onChange={(event) => setNotes(event.target.value)} />{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<Button variant="primary" type="submit" disabled={busy} loading={busy}>Save details</Button></form>;
+  const changes = diffFormValues(
+    { name: customer.name, phone: customer.phone, email: customer.email || null, address: customer.address || null, notes: customer.notes || null },
+    { name, phone, email: email || null, address: address || null, notes: notes || null }
+  );
+  const validation = useSchemaForm(customerPatchSchema, changes);
+  return <form {...validation.formProps} className="max-w-[560px] space-y-4" onSubmit={(event) => { event.preventDefault(); if (busy || Object.keys(changes).length === 0) return; const input = validation.validate(); if (input) onSave(input); }}>
+    <Input {...validation.field("name")} label="Name" maxLength={60} required value={name} onChange={(event) => setName(event.target.value)} />
+    <Input {...validation.field("phone")} label="Phone" phone inputMode="numeric" maxLength={10} required value={phone} onChange={(event) => setPhone(event.target.value)} />
+    <Input {...validation.field("email")} label="Email" type="email" maxLength={120} value={email} onChange={(event) => setEmail(event.target.value)} />
+    <Textarea {...validation.field("address")} label="Address" maxLength={250} value={address} onChange={(event) => setAddress(event.target.value)} />
+    <Textarea {...validation.field("notes")} label="Notes" maxLength={500} value={notes} onChange={(event) => setNotes(event.target.value)} />
+    {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<Button variant="primary" type="submit" disabled={busy || Object.keys(changes).length === 0} loading={busy}>Save details</Button>
+  </form>;
 }
 
 function PrescriptionCard({ prescription }: { prescription: CustomerDetail["prescriptions"][number] }) {

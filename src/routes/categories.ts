@@ -1,8 +1,9 @@
 import { BlazeError, Router } from "blazefw";
 import type { Handler } from "blazefw";
 import { categoryInputSchema, categoryListQuerySchema, categoryPatchSchema } from "../../shared/schemas";
-import { requireAuth, requireRole } from "../middleware/auth";
+import { requireAuth } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
+import { catalogChangeAudits } from "../lib/catalog";
 import { parseJson, parseQuery } from "../lib/http";
 import { getAuthenticatedUser } from "../lib/session";
 import type { Env } from "../types";
@@ -10,80 +11,158 @@ import type { Env } from "../types";
 interface CategoryRow {
   id: string;
   name: string;
+  kind: "frame" | "lens" | "contact_lens" | "sunglasses" | "accessory" | "service" | "other";
+  requires_rx: number;
   sort_order: number;
   active: number;
 }
 
 function categoryResponse(row: CategoryRow) {
-  return { id: row.id, name: row.name, sort_order: row.sort_order, active: row.active === 1 };
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    requires_rx: row.requires_rx === 1,
+    sort_order: row.sort_order,
+    active: row.active === 1
+  };
 }
 
 export function categoryPatchUpdate(patch: ReturnType<typeof categoryPatchSchema.parse>) {
-  const fields = (["name", "sort_order", "active"] as const).filter((field) => field in patch);
+  const fields = (["name", "kind", "requires_rx", "sort_order", "active"] as const).filter((field) => field in patch);
   return {
     fields,
-    values: fields.map((field) => field === "active" ? (patch[field] ? 1 : 0) : patch[field])
+    values: fields.map((field) => field === "active" || field === "requires_rx" ? (patch[field] ? 1 : 0) : patch[field])
   };
+}
+
+export function categoryPatchAllowed(role: "admin" | "shopkeeper", fields: readonly string[]): boolean {
+  return role === "admin" || fields.every((field) => field === "name");
+}
+
+function duplicateError(): BlazeError {
+  return new BlazeError(409, "A category with this name already exists", { code: "CATEGORY_NAME_EXISTS" });
+}
+
+export function categoryNameConflict(existingName: string, candidateName: string): boolean {
+  return existingName.trim().toLocaleLowerCase() === candidateName.trim().toLocaleLowerCase();
+}
+
+async function categoryByName(env: Env, name: string, exceptId?: string): Promise<CategoryRow | null> {
+  const statement = exceptId
+    ? env.DB.prepare("SELECT id, name, kind, requires_rx, sort_order, active FROM categories WHERE name = ? COLLATE NOCASE AND id <> ? ORDER BY active DESC, sort_order, id LIMIT 1").bind(name, exceptId)
+    : env.DB.prepare("SELECT id, name, kind, requires_rx, sort_order, active FROM categories WHERE name = ? COLLATE NOCASE ORDER BY active DESC, sort_order, id LIMIT 1").bind(name);
+  return statement.first<CategoryRow>();
+}
+
+export async function ensureCategoryNameIndex(env: Env): Promise<void> {
+  const index = await env.DB.prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'index' AND name = 'idx_categories_name_nocase' LIMIT 1").first<{ present: number }>();
+  if (index) return;
+  const duplicate = await env.DB.prepare("SELECT 1 AS duplicate FROM categories GROUP BY name COLLATE NOCASE HAVING COUNT(*) > 1 LIMIT 1").first<{ duplicate: number }>();
+  if (duplicate) return;
+  try {
+    await env.DB.prepare("CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_name_nocase ON categories(name COLLATE NOCASE)").run();
+  } catch {
+    // This index is optional: the migration's triggers always guard new names.
+  }
 }
 
 const listCategories: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const query = parseQuery(req, categoryListQuerySchema);
-  const includeInactive = actor.role === "admin" && query.include_inactive === "1";
+  const includeInactive = actor.role === "admin" && (query.include_inactive === "1" || query.all === "1");
   const rows = await req.env.DB
-    .prepare(`SELECT id, name, sort_order, active FROM categories${includeInactive ? "" : " WHERE active = 1"} ORDER BY sort_order, name COLLATE NOCASE LIMIT 200`)
+    .prepare(`SELECT id, name, kind, requires_rx, sort_order, active FROM categories${includeInactive ? "" : " WHERE active = 1"} ORDER BY sort_order, name COLLATE NOCASE LIMIT 200`)
     .all<CategoryRow>();
   res.json({ categories: rows.results.map(categoryResponse) });
 };
 
-const createCategory: Handler<Env> = async (req, res) => {
+export const createCategory: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const input = await parseJson(req, categoryInputSchema);
+  if (!categoryPatchAllowed(actor.role, Object.keys(input))) {
+    throw new BlazeError(403, "Only admins can set category status, order, or metadata", { code: "INSUFFICIENT_PERMISSIONS" });
+  }
+  const existing = await categoryByName(req.env, input.name);
+  if (existing) {
+    res.json(categoryResponse(existing));
+    return;
+  }
+  await ensureCategoryNameIndex(req.env);
   const id = crypto.randomUUID();
   const at = new Date().toISOString();
-  await req.env.DB.batch([
-    req.env.DB.prepare(
-      "INSERT INTO categories (id, name, sort_order, active) VALUES (?, ?, ?, ?)"
-    ).bind(id, input.name, input.sort_order, input.active ? 1 : 0),
-    auditStatement(req.env, {
-      userId: actor.id,
-      action: "category.create",
-      entity: "categories",
-      entityId: id,
-      metadata: input,
-      at
-    })
-  ]);
-  res.status(201).json({ id, ...input });
+  try {
+    await req.env.DB.batch([
+      req.env.DB.prepare(
+        "INSERT INTO categories (id, name, kind, requires_rx, sort_order, active) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind(id, input.name, input.kind ?? "other", input.requires_rx ? 1 : 0, input.sort_order ?? 0, input.active === false ? 0 : 1),
+      auditStatement(req.env, {
+        userId: actor.id,
+        action: "category.create",
+        entity: "categories",
+        entityId: id,
+        metadata: input,
+        at
+      })
+    ]);
+  } catch (error) {
+    // A concurrent create can win between the lookup and the insert.
+    const duplicate = await categoryByName(req.env, input.name);
+    if (duplicate) {
+      res.json(categoryResponse(duplicate));
+      return;
+    }
+    throw error;
+  }
+  const row = await req.env.DB.prepare("SELECT id, name, kind, requires_rx, sort_order, active FROM categories WHERE id = ?").bind(id).first<CategoryRow>();
+  res.status(201).json(row ? categoryResponse(row) : { id });
 };
 
-const patchCategory: Handler<Env> = async (req, res) => {
+export const patchCategory: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const parsed = await parseJson(req, categoryPatchSchema);
-  const existing = await req.env.DB.prepare("SELECT id, name, sort_order, active FROM categories WHERE id = ?")
+  const update = categoryPatchUpdate(parsed);
+  if (!categoryPatchAllowed(actor.role, update.fields)) {
+    throw new BlazeError(403, "Only admins can change category status, order, or metadata", { code: "INSUFFICIENT_PERMISSIONS" });
+  }
+  const existing = await req.env.DB.prepare("SELECT id, name, kind, requires_rx, sort_order, active FROM categories WHERE id = ?")
     .bind(parsed.id)
     .first<CategoryRow>();
   if (!existing) throw new BlazeError(404, "Category not found", { code: "CATEGORY_NOT_FOUND" });
-  const at = new Date().toISOString();
-  const update = categoryPatchUpdate(parsed);
+  if (parsed.name !== undefined && parsed.name !== existing.name && await categoryByName(req.env, parsed.name, parsed.id)) throw duplicateError();
+
   const assignments = update.fields.map((field) => `${field} = ?`);
-  const values = update.values;
-  const statements: D1PreparedStatement[] = [auditStatement(req.env, {
+  const at = new Date().toISOString();
+  const changes = catalogChangeAudits("category", existing, parsed);
+  if ((parsed.kind !== undefined && parsed.kind !== existing.kind)
+    || (parsed.requires_rx !== undefined && parsed.requires_rx !== (existing.requires_rx === 1))) {
+    changes.push({ action: "category.update", metadata: {
+      previous_kind: existing.kind, kind: parsed.kind ?? existing.kind,
+      previous_requires_rx: existing.requires_rx === 1, requires_rx: parsed.requires_rx ?? (existing.requires_rx === 1)
+    } });
+  }
+  const statements: D1PreparedStatement[] = changes.map((change) => auditStatement(req.env, {
     userId: actor.id,
-    action: "category.update",
+    action: change.action,
     entity: "categories",
     entityId: parsed.id,
-    metadata: parsed,
+    metadata: change.metadata,
     at
-  })];
-  if (update.fields.length > 0) {
-    statements.unshift(req.env.DB.prepare(`UPDATE categories SET ${assignments.join(", ")} WHERE id = ?`).bind(...values, parsed.id));
+  }));
+  if (assignments.length > 0) {
+    statements.unshift(req.env.DB.prepare(`UPDATE categories SET ${assignments.join(", ")} WHERE id = ?`).bind(...update.values, parsed.id));
   }
-  await req.env.DB.batch(statements);
-  const row = await req.env.DB.prepare("SELECT id, name, sort_order, active FROM categories WHERE id = ?")
+  try {
+    if (statements.length > 0) await req.env.DB.batch(statements);
+  } catch (error) {
+    if (parsed.name !== undefined && parsed.name !== existing.name && await categoryByName(req.env, parsed.name, parsed.id)) throw duplicateError();
+    throw error;
+  }
+  await ensureCategoryNameIndex(req.env);
+  const row = await req.env.DB.prepare("SELECT id, name, kind, requires_rx, sort_order, active FROM categories WHERE id = ?")
     .bind(parsed.id)
     .first<CategoryRow>();
   res.json(row ? categoryResponse(row) : { id: parsed.id });
@@ -92,7 +171,7 @@ const patchCategory: Handler<Env> = async (req, res) => {
 export function categoriesRouter(): Router<Env> {
   const router = new Router<Env>();
   router.get("/", requireAuth, listCategories);
-  router.post("/", requireAuth, requireRole("admin"), createCategory);
-  router.patch("/", requireAuth, requireRole("admin"), patchCategory);
+  router.post("/", requireAuth, createCategory);
+  router.patch("/", requireAuth, patchCategory);
   return router;
 }

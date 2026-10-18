@@ -28,7 +28,8 @@ CREATE TABLE shops (
   invoice_header   TEXT,
   invoice_footer   TEXT,
   invoice_terms    TEXT,
-  paper_size       TEXT NOT NULL DEFAULT 'A4' CHECK (paper_size IN ('A4','THERMAL80')),
+  paper_size       TEXT NOT NULL DEFAULT 'A4' CHECK (paper_size IN ('A4','THERMAL80')), -- legacy snapshot compatibility
+  paper_format     TEXT NOT NULL DEFAULT '5X7' CHECK (paper_format IN ('5X7','A4','THERMAL80')),
   active           INTEGER NOT NULL DEFAULT 1,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL
@@ -90,6 +91,34 @@ CREATE TABLE categories (
   sort_order    INTEGER NOT NULL DEFAULT 0,
   active        INTEGER NOT NULL DEFAULT 1
 );
+-- The API optionally adds a unique index once historical duplicates are gone.
+CREATE INDEX idx_categories_name_lookup ON categories(name COLLATE NOCASE);
+CREATE INDEX idx_categories_active_order ON categories(active, sort_order, name COLLATE NOCASE);
+CREATE TRIGGER categories_name_insert_unique
+BEFORE INSERT ON categories
+WHEN EXISTS (SELECT 1 FROM categories WHERE name = NEW.name COLLATE NOCASE)
+BEGIN
+  SELECT RAISE(ABORT, 'CATEGORY_NAME_EXISTS');
+END;
+CREATE TRIGGER categories_name_update_unique
+BEFORE UPDATE OF name ON categories
+WHEN NEW.name <> OLD.name
+  AND EXISTS (SELECT 1 FROM categories WHERE name = NEW.name COLLATE NOCASE AND id <> OLD.id)
+BEGIN
+  SELECT RAISE(ABORT, 'CATEGORY_NAME_EXISTS');
+END;
+
+-- Inline lens names are shared by all shops and can be used in sale details.
+CREATE TABLE lens_names (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  active      INTEGER NOT NULL DEFAULT 1,
+  created_by  TEXT NOT NULL REFERENCES users(id),
+  created_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_lens_names_name_nocase ON lens_names(name COLLATE NOCASE);
+CREATE INDEX idx_lens_names_active_order ON lens_names(active, sort_order, name COLLATE NOCASE);
 
 CREATE TABLE products (
   id                   TEXT PRIMARY KEY,

@@ -1,10 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import QRCode from "qrcode";
-import type { PaymentInput, PublicShop } from "../../../shared/schemas";
+import { rupeeTextSchema, type PaymentInput, type PublicShop } from "../../../shared/schemas";
 import { buildUpiLink } from "../../../shared/upi";
-import { formatINR, paiseToRupees, rupeesToPaise } from "../../../shared/money";
+import { formatINR, paiseToRupees } from "../../../shared/money";
 import { BottomBar, Button, Input, SegmentedControl } from "./ui";
+import { useSchemaForm } from "../hooks/useSchemaForm";
+import { paymentTextFormSchema } from "../lib/form-schemas";
 
 export type PaymentPayload = PaymentInput;
 export type PaymentSubmissionResult = "saved" | "retry" | "rejected";
@@ -61,14 +63,19 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
   const [localError, setLocalError] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
   const [qrReady, setQrReady] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const confirmLock = useRef(false);
   const formId = useId();
   const confirmedPayment = pending ?? savedPayment;
-  const locked = busy || Boolean(confirmedPayment);
+  const locked = busy || submitting || Boolean(confirmedPayment);
   const method = confirmedPayment?.method ?? draft.method;
-  let amountPaise: number | null = null;
-  try { amountPaise = confirmedPayment?.amount_paise ?? (draft.mode === "full" || fixedAmount ? totalPaise : rupeesToPaise(draft.amountText)); } catch { /* Invalid input is displayed below. */ }
+  const amountText = confirmedPayment ? paiseToRupees(confirmedPayment.amount_paise) : draft.mode === "full" || fixedAmount ? paiseToRupees(totalPaise) : draft.amountText;
+  const parsedAmount = rupeeTextSchema.safeParse(amountText);
+  const amountPaise = parsedAmount.success ? parsedAmount.data : null;
+  const formSchema = paymentTextFormSchema(Boolean(onSkip))
+    .refine((value) => value.amount_paise <= totalPaise, { path: ["amount_paise"], message: `Amount cannot exceed ${formatINR(totalPaise)}` });
+  const validation = useSchemaForm(formSchema, { id: confirmedPayment?.id ?? paymentId, method, amount_paise: amountText, upi_ref: method === "upi" ? (confirmedPayment?.upi_ref ?? draft.upiRef).trim() || null : null });
   const validAmount = amountPaise !== null && amountPaise >= 0 && amountPaise <= totalPaise;
   const zeroAdvance = validAmount && amountPaise === 0 && Boolean(onSkip);
   const hasUpi = Boolean(shop.upi_vpa?.trim());
@@ -99,8 +106,9 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
   }
 
   async function confirm() {
-    if (busy || confirmLock.current) return;
+    if (busy || submitting || confirmLock.current) return;
     confirmLock.current = true;
+    setSubmitting(true);
     try {
       if (confirmedPayment) {
         const result = await onConfirm(confirmedPayment);
@@ -111,10 +119,11 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
         if (result === "rejected") setLocalError("This payment was not recorded. Correct the amount or check the server message.");
         return;
       }
-      if (!validAmount) return;
+      const input = validation.validate();
+      if (!input) return;
       if (zeroAdvance) { onSkip?.(); return; }
       if (amountPaise === null || amountPaise <= 0 || (method === "upi" && (!upiLink || qrReady !== upiLink))) return;
-      const payment = { id: paymentId, method, amount_paise: amountPaise, upi_ref: method === "upi" ? draft.upiRef.trim() || null : null } satisfies PaymentPayload;
+      const payment = input satisfies PaymentPayload;
       try { if (pendingKey) window.localStorage.setItem(pendingKey, JSON.stringify(payment)); }
       catch { setLocalError("Device storage is unavailable. Enable local storage before recording this payment."); return; }
       setSavedPayment(payment);
@@ -124,23 +133,22 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
         setSavedPayment(null);
       }
       if (result === "rejected") setLocalError("This payment was not recorded. Correct the amount or check the server message.");
-    } finally { confirmLock.current = false; }
+    } finally { confirmLock.current = false; setSubmitting(false); }
   }
 
-  const canConfirm = confirmedPayment || (validAmount && (zeroAdvance || (amountPaise! > 0 && (method === "cash" || (upiLink && qrReady === upiLink)))));
+  const qrPending = validAmount && !zeroAdvance && method === "upi" && (!upiLink || qrReady !== upiLink);
   const label = confirmedPayment ? "Retry" : zeroAdvance ? (error ? "Retry" : "Save as unpaid") : method === "upi" ? "Payment received" : confirmLabel;
-  return <form id={formId} className="mt-6 space-y-5" onSubmit={(event) => { event.preventDefault(); void confirm(); }}>
+  return <form {...validation.formProps} id={formId} className="mt-6 space-y-5" onSubmit={(event) => { event.preventDefault(); void confirm(); }}>
     <fieldset disabled={locked} className="space-y-5 disabled:opacity-70">
       {!fixedAmount ? <SegmentedControl label="Payment amount" value={draft.mode} options={[{ value: "full", label: "Full" }, { value: "advance", label: "Advance" }]} onChange={(mode) => update({ mode, amountText: mode === "full" ? paiseToRupees(totalPaise) : "" })} /> : null}
       <SegmentedControl label="Payment method" value={method} options={[{ value: "cash", label: "Cash" }, { value: "upi", label: "UPI", disabled: !hasUpi && !isAdmin }]} onChange={(value) => update({ method: value })} />
       {!hasUpi ? <p className="text-sm text-muted">{isAdmin ? <>Add UPI ID in <Link className="font-medium text-accent underline" to="/settings">Settings</Link> to accept UPI.</> : "UPI is unavailable for this shop. Ask an admin to add its UPI ID in Settings."}</p> : null}
-      <Input label="Amount (₹)" inputMode="decimal" type="text" readOnly={fixedAmount || draft.mode === "full"} value={confirmedPayment ? paiseToRupees(confirmedPayment.amount_paise) : fixedAmount || draft.mode === "full" ? paiseToRupees(totalPaise) : draft.amountText} onChange={(event) => update({ amountText: event.target.value })} />
-      {!validAmount ? <p className="text-sm text-danger" role="alert">Enter an amount from ₹0.00 to {formatINR(totalPaise)} with at most two decimals.</p> : null}
+      <Input {...validation.field("amount_paise")} label="Amount (₹)" inputMode="decimal" maxLength={32} type="text" readOnly={fixedAmount || draft.mode === "full"} value={amountText} onChange={(event) => update({ amountText: event.target.value })} />
       <div className="rounded-token border border-border bg-bg/50 p-4 text-sm" aria-live="polite"><div className="flex justify-between gap-4"><span className="text-muted">{fixedAmount ? "Balance to collect" : "Sale total"}</span><span>{formatINR(totalPaise)}</span></div><div className="mt-2 flex justify-between gap-4"><span className="text-muted">Balance after payment</span><span className="font-semibold">{validAmount ? formatINR(totalPaise - amountPaise!) : "—"}</span></div></div>
        {method === "upi" && hasUpi ? <div className="upi-qr-panel mt-5 text-center">{upiLink ? <><p className="font-display text-4xl font-bold tabular-nums">{formatINR(amountPaise!)}</p><p className="mt-2 font-semibold">{payeeName}</p><div className="upi-qr-tile mx-auto mt-4"><canvas key={upiLink} className={`mx-auto max-w-full ${qrReady === upiLink ? "visible" : "invisible"}`} ref={canvasRef} aria-label={`UPI QR for ${formatINR(amountPaise!)} to ${payeeName}`} /></div><p className="mt-3 break-all text-sm text-muted">{shop.upi_vpa}</p><p className="mt-2 text-sm text-muted">Ask the customer to scan, then confirm below.</p></> : <p className="text-sm text-muted">Enter a positive amount within the balance to show the QR.</p>}{qrError ? <p className="mt-3 text-sm text-danger" role="alert">{qrError}</p> : null}</div> : null}
-       {method === "upi" && hasUpi ? <Input label={<>UPI reference <span className="font-normal text-muted">(optional last UTR digits)</span></>} controlSize="sm" maxLength={80} value={confirmedPayment?.upi_ref ?? draft.upiRef} onChange={(event) => update({ upiRef: event.target.value })} /> : null}
+       {method === "upi" && hasUpi ? <Input {...validation.field("upi_ref")} label={<>UPI reference <span className="font-normal text-muted">(optional, 4–12 letters or digits)</span></>} controlSize="sm" maxLength={12} value={confirmedPayment?.upi_ref ?? draft.upiRef} onChange={(event) => update({ upiRef: event.target.value })} /> : null}
     </fieldset>
     {error || localError || confirmedPayment ? <p className="rounded-token border border-border bg-bg p-4 text-sm" role="alert">{error ?? localError ?? "A confirmed payment is waiting for a server response. Retry to check and finish it."}</p> : null}
-     {sticky ? <BottomBar label="Total" value={formatINR(totalPaise)} action={<Button variant="primary" type="submit" disabled={busy || !canConfirm} loading={busy}>{label}</Button>} /> : <div className="flex flex-wrap gap-3">{onSkip ? <Button variant="secondary" type="button" disabled={locked} onClick={onSkip}>Save unpaid</Button> : null}<Button variant="primary" type="submit" disabled={busy || !canConfirm} loading={busy}>{label}</Button></div>}
+     {sticky ? <BottomBar label="Total" value={formatINR(totalPaise)} action={<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button>} /> : <div className="flex flex-wrap gap-3">{onSkip ? <Button variant="secondary" type="button" disabled={locked} onClick={onSkip}>Save unpaid</Button> : null}<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button></div>}
   </form>;
 }

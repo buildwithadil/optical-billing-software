@@ -2,20 +2,26 @@ import { useState, type FormEvent } from "react";
 import { useTheme } from "../theme/ThemeProvider";
 import { useAuth } from "../auth/AuthContext";
 import { Button, Input } from "../components/ui";
+import { loginInputSchema } from "../../../shared/schemas";
+import { useSchemaForm } from "../hooks/useSchemaForm";
 
 export function LoginPage() {
   const { theme } = useTheme();
   const { login, isBusy, error, clearError } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const validation = useSchemaForm(loginInputSchema, { username, password });
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isBusy) return;
+    const input = validation.validate();
+    if (!input) return;
     clearError();
     try {
-      await login(username, password);
-    } catch {
-      // AuthContext exposes the user-facing error.
+      await login(input.username, input.password);
+    } catch (caught) {
+      validation.acceptServerError(caught);
     }
   }
 
@@ -28,9 +34,11 @@ export function LoginPage() {
           <p className="mt-3 text-sm leading-6 text-muted">Sign in to continue to your billing workspace.</p>
         </div>
 
-        <form className="space-y-5" onSubmit={submit}>
+        <form {...validation.formProps} className="space-y-5" onSubmit={submit}>
           <Input
               id="username"
+              {...validation.field("username")}
+              maxLength={64}
               label="Username"
               autoComplete="username"
               autoCapitalize="none"
@@ -41,6 +49,8 @@ export function LoginPage() {
 
           <Input
               id="password"
+              {...validation.field("password")}
+              maxLength={256}
               label="Password or PIN"
               type="password"
               autoComplete="current-password"

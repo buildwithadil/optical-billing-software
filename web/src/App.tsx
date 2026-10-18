@@ -22,6 +22,8 @@ import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
 import { PwaStatus } from "./components/PwaStatus";
 import { ApiError, jsonRequest } from "./lib/api";
 import { BottomSheet, Button, Input, Select } from "./components/ui";
+import { createChangePasswordInputSchema } from "../../shared/schemas";
+import { useSchemaForm } from "./hooks/useSchemaForm";
 
 function AuthErrorPage() {
   const { error, retry } = useAuth();
@@ -69,21 +71,30 @@ function AdminRoute() {
 }
 
 function ChangePasswordSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { user } = useAuth();
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const validation = useSchemaForm(createChangePasswordInputSchema(user?.role ?? "shopkeeper"), { current_password: currentPassword, new_password: newPassword, confirm_password: confirmPassword });
+  useEffect(() => { if (open) { setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); setError(null); validation.reset(); } }, [open]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    const input = validation.validate();
+    if (!input) return;
     setBusy(true);
     setError(null);
     try {
-      await jsonRequest("/api/auth/change-password", "POST", { current_password: currentPassword, new_password: newPassword });
+      await jsonRequest("/api/auth/change-password", "POST", input);
       setCurrentPassword("");
       setNewPassword("");
+      setConfirmPassword("");
       onClose();
     } catch (caught) {
+      validation.acceptServerError(caught);
       setError(caught instanceof ApiError ? caught.message : "Unable to change password");
     } finally {
       setBusy(false);
@@ -91,9 +102,10 @@ function ChangePasswordSheet({ open, onClose }: { open: boolean; onClose: () => 
   }
 
   return <BottomSheet open={open} title="Change password" onClose={onClose}>
-    <form className="space-y-4" onSubmit={(event) => void submit(event)}>
-      <Input label="Current password or PIN" type="password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
-      <Input label="New password or PIN" type="password" required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+    <form {...validation.formProps} className="space-y-4" onSubmit={(event) => void submit(event)}>
+      <Input {...validation.field("current_password")} label="Current password or PIN" type="password" maxLength={256} autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+      <Input {...validation.field("new_password")} label="New password or PIN" type="password" maxLength={256} autoComplete="new-password" helper={user?.role === "admin" ? "At least 10 characters." : "At least 6 characters."} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+      <Input {...validation.field("confirm_password")} label="Confirm password" type="password" maxLength={256} autoComplete="new-password" required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
       {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
       <Button className="w-full" variant="primary" type="submit" loading={busy}>Save password</Button>
     </form>
