@@ -9,7 +9,7 @@ export interface CatalogOption {
   label: string;
 }
 
-interface CatalogComboboxProps {
+interface CreatableComboboxProps {
   name?: string;
   validationAliases?: string;
   error?: string | null;
@@ -27,7 +27,7 @@ interface CatalogComboboxProps {
   onRename?: (option: CatalogOption, name: string) => Promise<CatalogOption>;
 }
 
-export function CatalogCombobox({
+export function CreatableCombobox({
   label,
   value,
   options,
@@ -43,7 +43,7 @@ export function CatalogCombobox({
   error: fieldError,
   onBlur,
   onQueryChange
-}: CatalogComboboxProps) {
+}: CreatableComboboxProps) {
   const [open, setOpen] = useState(false);
   const errorId = useId();
   const [query, setQuery] = useState(value?.label ?? "");
@@ -131,7 +131,7 @@ export function CatalogCombobox({
         onChange={(event) => { setQuery(event.target.value); onQueryChange?.(event.target.value); setOpen(true); }}
       />
     </label>
-    {open ? <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-token border border-rule bg-surface p-1 shadow-lg" role="listbox">
+    {open ? <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-64 overflow-y-auto border border-rule bg-surface p-1" role="listbox">
       {filtered.map((option) => <div className="flex items-center gap-1" key={option.id}>
         <button className="min-h-11 min-w-0 flex-1 px-3 text-left text-sm text-fg hover:bg-bg" type="button" role="option" aria-selected={value?.id === option.id} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(option)}>{option.label}</button>
         {canRename && onRename ? <button className="grid size-11 shrink-0 place-items-center text-muted hover:bg-bg hover:text-fg" type="button" aria-label={`Rename ${option.label}`} onMouseDown={(event) => event.preventDefault()} onClick={() => beginRename(option)}><Pencil className="size-4" /></button> : null}
@@ -145,3 +145,5 @@ export function CatalogCombobox({
     </BottomSheet>
   </div>;
 }
+
+export { CreatableCombobox as CatalogCombobox };
