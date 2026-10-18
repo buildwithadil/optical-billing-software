@@ -2,13 +2,11 @@ import { describe, expect, test } from "vitest";
 import { MAX_LINE_PAISE, MAX_SALE_ITEMS } from "./money";
 import { calculateSaleTotals } from "./totals";
 
-const line = (name: string, price: number, rate: number, qty = 1) => ({
+const line = (_name: string, price: number, rate: number, qty = 1) => ({
   category_name: "Lens",
-  name,
   qty,
   unit_price_paise: price,
-  gst_rate_bp: rate,
-  hsn: "9001"
+  gst_rate_bp: rate
 });
 
 describe("sale totals", () => {

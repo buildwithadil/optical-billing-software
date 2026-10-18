@@ -228,12 +228,16 @@ export const userShopsSchema = z.object({
 export const categorySchema = z.object({
   id: z.string().uuid(),
   name: z.string(),
+  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]),
+  requires_rx: z.boolean(),
   sort_order: z.number().int(),
   active: z.boolean()
 });
 
 export const categoryInputSchema = z.object({
   name: z.string().trim().min(1).max(120),
+  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]).default("other"),
+  requires_rx: z.boolean().default(false),
   sort_order: z.number().int().min(-100000).max(100000).default(0),
   active: z.boolean().default(true)
 }).strict();
@@ -241,12 +245,33 @@ export const categoryInputSchema = z.object({
 export const categoryPatchSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(1).max(120).optional(),
+  kind: z.enum(["frame", "lens", "contact_lens", "sunglasses", "accessory", "service", "other"]).optional(),
+  requires_rx: z.boolean().optional(),
   sort_order: z.number().int().min(-100000).max(100000).optional(),
   active: z.boolean().optional()
 }).strict();
 
 export const categoryListQuerySchema = z.object({
-  include_inactive: z.enum(["0", "1"]).optional()
+  include_inactive: z.enum(["0", "1"]).optional(),
+  all: z.enum(["0", "1"]).optional()
+}).strict();
+
+export const lensNameSchema = z.string().trim().min(2).max(40);
+
+export const lensNameInputSchema = z.object({
+  name: lensNameSchema
+}).strict();
+
+export const lensNamePatchSchema = z.object({
+  id: z.string().uuid(),
+  name: lensNameSchema.optional(),
+  sort_order: z.number().int().min(-100000).max(100000).optional(),
+  active: z.boolean().optional()
+}).strict();
+
+export const lensNameListQuerySchema = z.object({
+  include_inactive: z.enum(["0", "1"]).optional(),
+  all: z.enum(["0", "1"]).optional()
 }).strict();
 
 export const customerSchema = z.object({
@@ -314,12 +339,10 @@ export const saleDiscountSchema = z.union([
 export const saleItemInputSchema = z.object({
   category_id: z.string().uuid().nullable().optional(),
   category_name: z.string().trim().min(1).max(120),
-  name: z.string().trim().min(1).max(160),
-  lens_name: nullableText(160),
-  qty: z.number().int().min(1).max(MAX_QUANTITY),
+  lens_name: z.union([lensNameSchema, z.literal(""), z.null()]).optional(),
+  qty: z.number().int().min(1).max(MAX_QUANTITY).default(1),
   unit_price_paise: z.number().int().min(0).max(MAX_UNIT_PRICE_PAISE),
-  gst_rate_bp: z.number().int().min(0).max(MAX_GST_RATE_BP).default(0),
-  hsn: nullableText(32)
+  gst_rate_bp: z.number().int().min(0).max(MAX_GST_RATE_BP).default(0)
 }).strict();
 
 export const saleCreateSchema = z.object({
@@ -415,6 +438,12 @@ export const saleSummarySchema = z.object({
 });
 
 export const categoryListResponseSchema = z.object({ categories: z.array(categorySchema) });
+export const lensNameListResponseSchema = z.object({ lens_names: z.array(z.object({
+  id: z.string().uuid(),
+  name: lensNameSchema,
+  sort_order: z.number().int(),
+  active: z.boolean()
+})) });
 
 export type AdminUser = z.infer<typeof adminUserSchema>;
 export const auditEntrySchema = z.object({
@@ -432,6 +461,7 @@ export const auditEntrySchema = z.object({
 export const auditResponseSchema = z.object({ audit: z.array(auditEntrySchema), next_cursor: z.string().nullable().optional() });
 export type Category = z.infer<typeof categorySchema>;
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
+export type LensName = z.infer<typeof lensNameListResponseSchema>["lens_names"][number];
 export type Customer = z.infer<typeof customerSchema>;
 export type CustomerCreate = z.infer<typeof customerCreateSchema>;
 export type CustomerDetail = z.infer<typeof customerDetailSchema>;

@@ -91,11 +91,27 @@ interface SaleItemRow {
   unit_price_paise: number;
   gross_paise: number;
   discount_paise: number;
-  hsn: string | null;
   gst_rate_bp: number;
   taxable_paise: number;
   tax_paise: number;
   line_total_paise: number;
+}
+
+function legacyLensName(detailsJson: string | null): string | null {
+  if (!detailsJson) return null;
+  try {
+    const parsed: unknown = JSON.parse(detailsJson);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const value = (parsed as { lens_name?: unknown }).lens_name;
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function responseSaleItem(row: SaleItemRow & { lens_name?: string | null }) {
+  const scalar = typeof row.lens_name === "string" && row.lens_name.trim() ? row.lens_name.trim() : null;
+  return { ...row, lens_name: scalar ?? legacyLensName(row.details_json) };
 }
 
 interface PaymentRow {
@@ -336,9 +352,9 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
       FROM sales AS s LEFT JOIN users AS creator ON creator.id = s.created_by WHERE s.id = ?`).bind(sale.id),
     env.DB
       .prepare(
-        `SELECT id, sale_id, sort_order, category_id, product_id, category_name, name, details_json,
-                qty, unit_price_paise, gross_paise, discount_paise, hsn, gst_rate_bp,
-                taxable_paise, tax_paise, line_total_paise
+         `SELECT id, sale_id, sort_order, category_id, product_id, category_name, name, details_json,
+                 qty, unit_price_paise, gross_paise, discount_paise, gst_rate_bp,
+                 taxable_paise, tax_paise, line_total_paise
          FROM sale_items WHERE sale_id = ? ORDER BY sort_order, id LIMIT 100`
       )
        .bind(sale.id),
@@ -360,21 +376,22 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
    const current = summary.results[0] as unknown as SaleRow & { paid_paise: number; created_by_name: string | null };
   return {
      ...responseSale(current, current.paid_paise, current.created_by_name ?? null),
-    items: items.results,
+     items: items.results.map((row) => responseSaleItem(row as unknown as SaleItemRow)),
     payments: payments.results,
     prescription: (prescription.results[0] as PrescriptionSaleRow | undefined) ?? null
   };
 }
 
-async function assertActiveCategories(env: Env, categoryIds: string[]): Promise<void> {
-  if (categoryIds.length === 0) return;
+async function assertActiveCategories(env: Env, categoryIds: string[]): Promise<Map<string, string>> {
+  if (categoryIds.length === 0) return new Map();
   const rows = await env.DB
-    .prepare("SELECT id FROM categories WHERE active = 1 AND id IN (SELECT value FROM json_each(?))")
+    .prepare("SELECT id, name FROM categories WHERE active = 1 AND id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(categoryIds))
-    .all<{ id: string }>();
+    .all<{ id: string; name: string }>();
   if (rows.results.length !== new Set(categoryIds).size) {
     throw new BlazeError(422, "One or more categories are unavailable", { code: "CATEGORY_NOT_FOUND" });
   }
+  return new Map(rows.results.map((row) => [row.id, row.name]));
 }
 
 const createSale: Handler<Env> = async (req, res) => {
@@ -400,7 +417,7 @@ const createSale: Handler<Env> = async (req, res) => {
   const customer = await req.env.DB.prepare("SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes FROM customers WHERE id = ?").bind(input.customer_id).first<CustomerSaleRow>();
   if (!customer) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
 
-  await assertActiveCategories(req.env, input.items.flatMap((item) => item.category_id ? [item.category_id] : []));
+  const categoryNames = await assertActiveCategories(req.env, input.items.flatMap((item) => item.category_id ? [item.category_id] : []));
   const gstApplied = Boolean(shop.gstin?.trim());
   if (input.first_payment?.amount_paise && input.first_payment.method === "upi" && !shop.upi_vpa?.trim()) {
     throw new BlazeError(422, "This shop has no UPI ID configured", { code: "UPI_NOT_CONFIGURED" });
@@ -411,12 +428,10 @@ const createSale: Handler<Env> = async (req, res) => {
       id: item.category_id ?? undefined,
       category_id: item.category_id ?? null,
       product_id: null,
-      category_name: item.category_name,
-      name: item.name,
+      category_name: item.category_id ? categoryNames.get(item.category_id) ?? item.category_name : item.category_name,
       details_json: item.lens_name?.trim() ? JSON.stringify({ lens_name: item.lens_name.trim() }) : null,
       qty: item.qty,
       unit_price_paise: item.unit_price_paise,
-      hsn: gstApplied ? item.hsn ?? null : null,
       gst_rate_bp: gstApplied ? item.gst_rate_bp : 0
     } satisfies SaleLineInput
   }));
@@ -496,8 +511,8 @@ const createSale: Handler<Env> = async (req, res) => {
     ...totals.lines.map((line, index) => req.env.DB
       .prepare(
         `INSERT INTO sale_items
-         (id, sale_id, sort_order, category_id, product_id, category_name, name, details_json,
-          qty, unit_price_paise, gross_paise, discount_paise, hsn, gst_rate_bp, taxable_paise,
+           (id, sale_id, sort_order, category_id, product_id, category_name, name, details_json,
+           qty, unit_price_paise, gross_paise, discount_paise, hsn, gst_rate_bp, taxable_paise,
           tax_paise, line_total_paise)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
@@ -505,16 +520,16 @@ const createSale: Handler<Env> = async (req, res) => {
         crypto.randomUUID(),
         input.id,
         index,
-        line.category_id ?? null,
-        line.product_id ?? null,
-        line.category_name,
-        line.name,
-        line.details_json ?? null,
+         line.category_id ?? null,
+         line.product_id ?? null,
+         line.category_name,
+         line.category_name,
+         line.details_json ?? null,
         line.qty,
         line.unit_price_paise,
         line.gross_paise,
         line.discount_paise,
-        gstApplied ? line.hsn ?? null : null,
+         null,
         line.gst_rate_bp,
          line.taxable_paise,
          line.tax_paise,

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { auditResponseSchema, categoryInputSchema, categoryListResponseSchema, defaultTheme, shopInputSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type Category, type Shop, type ShopInput, type Theme, type ThemeUpdate } from "../../../shared/schemas";
+import { auditResponseSchema, categoryListResponseSchema, defaultTheme, lensNameListResponseSchema, shopInputSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type Category, type LensName, type Shop, type ShopInput, type Theme, type ThemeUpdate } from "../../../shared/schemas";
 import { accentForSurface, bestContrastText, hasThemeAccentContrast, isDangerHue } from "../../../shared/theme";
 import { ApiError, apiRequest, deleteRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
@@ -113,12 +113,58 @@ function UsersSection({ shops, notify }: { shops: Shop[]; notify: (message: stri
 function PlaceholderSection({ title }: { title: string }) { return <div className="max-w-[560px] border-y border-rule py-6 text-sm text-muted">{title} settings</div>; }
 
 function CategoriesSection({ notify, onDirtyChange }: { notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
-  const [categories, setCategories] = useState<Category[]>([]); const [newName, setNewName] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  async function load() { try { const response = categoryListResponseSchema.parse(await apiRequest<unknown>("/api/categories?include_inactive=1")); setCategories(response.categories); } catch (caught) { setError(errorText(caught)); } }
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [lensNames, setLensNames] = useState<LensName[]>([]);
+  const [newCategory, setNewCategory] = useState("");
+  const [newLensName, setNewLensName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]);
+      setCategories(categoryListResponseSchema.parse(categoryPayload).categories);
+      setLensNames(lensNameListResponseSchema.parse(lensPayload).lens_names);
+    } catch (caught) { setError(errorText(caught)); }
+  }
   useEffect(() => { void load(); }, []);
-  function update(id: string, values: Partial<Category>) { onDirtyChange(true); setCategories((current) => current.map((category) => category.id === id ? { ...category, ...values } : category)); }
-  async function save(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); setError(null); try { if (newName.trim()) { await jsonRequest("/api/categories", "POST", { name: newName.trim(), sort_order: categories.length, active: true }); } await Promise.all(categories.map((category) => jsonRequest("/api/categories", "PATCH", { id: category.id, name: category.name, active: category.active, sort_order: category.sort_order }))); setNewName(""); await load(); onDirtyChange(false); notify("Categories saved"); } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); } }
-  return <form className="max-w-[560px] space-y-5 pb-24" onSubmit={(event) => void save(event)}><div className="border-y border-rule">{categories.length === 0 ? <p className="py-5 text-sm text-muted">No categories yet.</p> : categories.map((category) => <div className="flex items-center gap-3 border-b border-rule py-3 last:border-b-0" key={category.id}><Input aria-label="Category name" value={category.name} onChange={(event) => update(category.id, { name: event.target.value })} /><button className={`min-h-11 border px-3 text-sm ${category.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={category.active} onClick={() => update(category.id, { active: !category.active })}>{category.active ? "Active" : "Hidden"}</button></div>)}</div><Input label="New category" value={newName} onChange={(event) => { onDirtyChange(true); setNewName(event.target.value); }} placeholder="Frame, lens, service" />{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" loading={busy}>Save categories</Button></div></form>;
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(null);
+    try {
+      if (newCategory.trim()) await jsonRequest("/api/categories", "POST", { name: newCategory.trim(), sort_order: categories.length, active: true });
+      if (newLensName.trim()) await jsonRequest("/api/lens-names", "POST", { name: newLensName.trim() });
+      await Promise.all([
+        ...categories.map((category) => jsonRequest("/api/categories", "PATCH", { id: category.id, name: category.name, kind: category.kind, requires_rx: category.requires_rx, active: category.active, sort_order: category.sort_order })),
+        ...lensNames.map((lens) => jsonRequest("/api/lens-names", "PATCH", { id: lens.id, name: lens.name, active: lens.active, sort_order: lens.sort_order }))
+      ]);
+      setNewCategory(""); setNewLensName(""); await load(); onDirtyChange(false); notify("Categories and lenses saved");
+    } catch (caught) { setError(errorText(caught)); } finally { setBusy(false); }
+  }
+
+  function moveCategory(index: number, direction: -1 | 1) {
+    const next = index + direction;
+    if (!categories[next]) return;
+    const reordered = [...categories];
+    const [current] = reordered.splice(index, 1);
+    if (!current) return;
+    reordered.splice(next, 0, current);
+    onDirtyChange(true);
+    setCategories(reordered.map((category, sort_order) => ({ ...category, sort_order })));
+  }
+
+  function moveLensName(index: number, direction: -1 | 1) {
+    const next = index + direction;
+    if (!lensNames[next]) return;
+    const reordered = [...lensNames];
+    const [current] = reordered.splice(index, 1);
+    if (!current) return;
+    reordered.splice(next, 0, current);
+    onDirtyChange(true);
+    setLensNames(reordered.map((lens, sort_order) => ({ ...lens, sort_order })));
+  }
+
+  return <form className="max-w-[720px] space-y-5 pb-24" onSubmit={(event) => void save(event)}><div className="border-y border-rule"><h3 className="py-4 font-medium">Categories</h3>{categories.length === 0 ? <p className="py-5 text-sm text-muted">No categories yet.</p> : categories.map((category, index) => <div className="flex flex-wrap items-center gap-3 border-b border-rule py-3 last:border-b-0" key={category.id}><Input aria-label="Category name" value={category.name} onChange={(event) => { onDirtyChange(true); setCategories((current) => current.map((item) => item.id === category.id ? { ...item, name: event.target.value } : item)); }} /><button className={`min-h-11 border px-3 text-sm ${category.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={category.active} onClick={() => { onDirtyChange(true); setCategories((current) => current.map((item) => item.id === category.id ? { ...item, active: !item.active } : item)); }}>{category.active ? "Active" : "Hidden"}</button><Button variant="secondary" size="sm" type="button" disabled={index === 0} onClick={() => moveCategory(index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={index === categories.length - 1} onClick={() => moveCategory(index, 1)}>Move down</Button></div>)}</div><div className="border-y border-rule"><h3 className="py-4 font-medium">Lens names</h3>{lensNames.length === 0 ? <p className="py-5 text-sm text-muted">No lens names yet.</p> : lensNames.map((lens, index) => <div className="flex flex-wrap items-center gap-3 border-b border-rule py-3 last:border-b-0" key={lens.id}><Input aria-label="Lens name" value={lens.name} onChange={(event) => { onDirtyChange(true); setLensNames((current) => current.map((item) => item.id === lens.id ? { ...item, name: event.target.value } : item)); }} /><button className={`min-h-11 border px-3 text-sm ${lens.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={lens.active} onClick={() => { onDirtyChange(true); setLensNames((current) => current.map((item) => item.id === lens.id ? { ...item, active: !item.active } : item)); }}>{lens.active ? "Active" : "Hidden"}</button><Button variant="secondary" size="sm" type="button" disabled={index === 0} onClick={() => moveLensName(index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={index === lensNames.length - 1} onClick={() => moveLensName(index, 1)}>Move down</Button></div>)}</div><div className="grid gap-4 sm:grid-cols-2"><Input label="New category" value={newCategory} onChange={(event) => { onDirtyChange(true); setNewCategory(event.target.value); }} placeholder="Frame, lens, service" /><Input label="New lens name" minLength={2} maxLength={40} value={newLensName} onChange={(event) => { onDirtyChange(true); setNewLensName(event.target.value); }} placeholder="Clear, blue cut" /></div>{error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" loading={busy}>Save categories and lenses</Button></div></form>;
 }
 
 function BrandingSection({ notify, onDirtyChange }: { notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {

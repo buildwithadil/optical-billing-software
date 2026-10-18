@@ -6,11 +6,9 @@ export interface SaleLineInput {
   category_id?: string | null;
   product_id?: string | null;
   category_name: string;
-  name: string;
   details_json?: string | null;
   qty: number;
   unit_price_paise: Paise;
-  hsn?: string | null;
   gst_rate_bp: number;
 }
 
@@ -96,7 +94,7 @@ export function calculateSaleTotals(options: TotalsOptions): SaleTotals {
   if (options.lines.length === 0) throw new Error("At least one sale item is required");
   if (options.lines.length > MAX_SALE_ITEMS) throw new Error("At most 100 sale items are allowed");
   const normalized = options.lines.map((line) => {
-    if (!line.category_name.trim() || !line.name.trim()) throw new Error("Sale item names are required");
+    if (!line.category_name.trim()) throw new Error("Sale item categories are required");
     if (!Number.isSafeInteger(line.qty) || line.qty < 1 || line.qty > MAX_QUANTITY) throw new Error("Quantity must be between 1 and 99");
     assertNonNegativePaise(line.unit_price_paise, "Unit price");
     if (line.unit_price_paise > MAX_UNIT_PRICE_PAISE) throw new Error("Unit price exceeds ₹10,00,00,000");

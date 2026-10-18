@@ -49,15 +49,29 @@ export interface SaleItemSnapshot {
   category_name: string;
   name: string;
   details_json: string | null;
+  /** Kept for old cached/API sale payloads that exposed lens_name directly. */
+  lens_name?: string | null;
   qty: number;
   unit_price_paise: number;
   gross_paise: number;
   discount_paise: number;
-  hsn: string | null;
   gst_rate_bp: number;
   taxable_paise: number;
   tax_paise: number;
   line_total_paise: number;
+}
+
+export function lensNameForItem(item: Pick<SaleItemSnapshot, "details_json" | "lens_name">): string | null {
+  if (typeof item.lens_name === "string" && item.lens_name.trim()) return item.lens_name.trim();
+  if (!item.details_json) return null;
+  try {
+    const parsed: unknown = JSON.parse(item.details_json);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const value = (parsed as { lens_name?: unknown }).lens_name;
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface SalePaymentSnapshot {
