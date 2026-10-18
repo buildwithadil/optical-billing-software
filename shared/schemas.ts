@@ -69,8 +69,7 @@ export const themeSchema = z.object({
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
-  logoDataUrl: z.string().nullable(),
-  showInvoiceBranding: z.boolean().default(false)
+  logoDataUrl: z.string().nullable()
 });
 
 export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>;
@@ -91,8 +90,7 @@ export const defaultTheme: Theme = {
   radius: "soft",
   font: "system",
   defaultMode: "auto",
-  logoDataUrl: null,
-  showInvoiceBranding: false
+  logoDataUrl: null
 };
 
 const nullableText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -115,8 +113,7 @@ export const themeUpdateSchema = z.object({
   radius: z.enum(["soft", "round"]),
   font: z.enum(["system", "inter"]),
   defaultMode: z.enum(["auto", "light", "dark"]),
-  logoDataUrl: imageDataUrlSchema.nullable(),
-  showInvoiceBranding: z.boolean().default(false)
+  logoDataUrl: imageDataUrlSchema.nullable()
 });
 
 export const generalSettingsSchema = z.object({
