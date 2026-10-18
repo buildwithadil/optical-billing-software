@@ -369,10 +369,6 @@ async function assertActiveCategories(env: Env, categoryIds: string[]): Promise<
   }
 }
 
-function itemNeedsPrescription(categoryName: string, lensName: string | null | undefined): boolean {
-  return categoryName.toLowerCase().includes("lens") || Boolean(lensName?.trim());
-}
-
 const createSale: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
@@ -417,10 +413,6 @@ const createSale: Handler<Env> = async (req, res) => {
     } satisfies SaleLineInput
   }));
 
-  const requiresPrescription = productLines.some((item) => itemNeedsPrescription(item.line.category_name, item.request.lens_name));
-  if (requiresPrescription && !input.prescription_id) {
-    throw new BlazeError(422, "A prescription is required for one or more selected items", { code: "PRESCRIPTION_REQUIRED" });
-  }
   if (input.prescription_id) {
     const prescription = await req.env.DB.prepare("SELECT id FROM prescriptions WHERE id = ? AND customer_id = ?").bind(input.prescription_id, customer.id).first<{ id: string }>();
     if (!prescription) throw new BlazeError(422, "Prescription does not belong to this customer", { code: "INVALID_PRESCRIPTION" });

@@ -9,7 +9,7 @@ import { PaymentPanel, type PaymentPayload, type PaymentSubmissionResult } from 
 import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { cacheSale, gstRateCacheKey, paymentCacheKey, saleDraftCacheKey, type SaleResponse } from "../lib/sales";
-import type { PrescriptionInput } from "../../../shared/rx";
+import { validatePrescription, type PrescriptionInput } from "../../../shared/rx";
 import { BottomBar, BottomSheet, Button, EmptyState, Input, Page, SegmentedControl, Textarea } from "../components/ui";
 
 type WizardStep = "customer" | "items" | "prescription" | "payment";
@@ -137,6 +137,12 @@ function errorText(error: unknown): string {
   return "No connection — your sale is safe on this device";
 }
 
+function hasPrescriptionGridValues(value: PrescriptionInput | null): boolean {
+  if (!value) return false;
+  return [value.r_sph, value.r_cyl, value.r_axis, value.r_add, value.l_sph, value.l_cyl, value.l_axis, value.l_add]
+    .some((field) => field !== null && field !== undefined && field !== 0);
+}
+
 function isNetworkError(error: unknown): boolean {
   return !(error instanceof ApiError);
 }
@@ -262,6 +268,11 @@ export function SaleWizardPage() {
 
   async function savePrescription(value: PrescriptionInput) {
     if (!draft?.customer) return;
+    if (!hasPrescriptionGridValues(value)) {
+      updateDraft((current) => ({ ...current, prescription: null, prescription_id: null }));
+      setStep("payment");
+      return;
+    }
     setPrescriptionBusy(true);
     setError(null);
     try {
@@ -324,7 +335,20 @@ export function SaleWizardPage() {
   function next() {
     if (step === "customer" && !readyDraft.customer) { setError("Choose a customer to continue."); return; }
     if (step === "items" && readyDraft.items.length === 0) { setError("Add at least one item to continue."); return; }
-    if (step === "prescription" && requiresPrescription && !readyDraft.prescription_id) { setError("Add a prescription or use the customer's last prescription to continue."); return; }
+    if (step === "prescription") {
+      if (!hasPrescriptionGridValues(readyDraft.prescription)) {
+        updateDraft((current) => ({ ...current, prescription: null, prescription_id: null }));
+        setError(null);
+        setStep("payment");
+        return;
+      }
+      const validationErrors = validatePrescription(readyDraft.prescription ?? emptyPrescription());
+      if (Object.keys(validationErrors).length > 0) {
+        setError("Complete the prescription fields before continuing.");
+        return;
+      }
+      if (!readyDraft.prescription_id) { setError("Save the prescription or choose Skip to continue without one."); return; }
+    }
     if (step === "payment" && !totals) { setError("Add a valid item before saving."); return; }
     setError(null);
     if (step === "customer") setStep("items");
@@ -339,7 +363,7 @@ export function SaleWizardPage() {
          <div className="mt-2" aria-label={`Step ${visibleIndex + 1} of 4`}><div className="flex items-center justify-between text-sm text-muted"><span>Step {visibleIndex + 1} of 4</span><span>{stepLabels[visibleIndex]?.label}</span></div><div className="mt-3 h-px bg-rule"><div className="h-px bg-fg transition-[width]" style={{ width: `${((visibleIndex + 1) / 4) * 100}%` }} /></div></div>
          {step === "customer" ? <section className="mt-8 border border-rule bg-surface p-6"><h1 className="font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
          {step === "items" ? <ItemsStep categories={categories} shop={selectedShop} userId={user.id} items={draft.items} onAdd={(item) => updateDraft((current) => ({ ...current, items: [...current.items, item] }))} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => { setError(null); setStep("prescription"); }} /> : null}
-         {step === "prescription" ? <section className="mt-8 border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="font-display text-2xl font-bold tracking-tight">Prescription</h1></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button>{!requiresPrescription ? <Button variant="ghost" type="button" onClick={() => setStep("payment")}>Skip</Button> : null}</div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
+          {step === "prescription" ? <section className="mt-8 border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="font-display text-2xl font-bold tracking-tight">Prescription</h1><p className="mt-2 text-sm text-muted">Optional. Add one, or skip this step.</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button><Button variant="ghost" type="button" disabled={prescriptionBusy} onClick={() => { updateDraft((current) => ({ ...current, prescription: null, prescription_id: null })); setError(null); setStep("payment"); }}>Skip</Button></div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
           {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} shop={selectedShop} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={paymentCacheKey("sale", user.id, selectedShop.id, draft.id)} isAdmin={user.role === "admin"} busy={saving} error={error} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}
       </div>
        {error && step !== "prescription" ? <div className="fixed bottom-24 left-1/2 z-30 flex w-[calc(100%-2.5rem)] max-w-4xl -translate-x-1/2 items-center justify-between gap-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert"><span>{error}</span>{error === "No connection — your sale is safe on this device" && step !== "payment" ? <Button className="shrink-0" variant="danger" type="button" disabled={saving} onClick={() => void saveSale(lastPayment)}>Retry</Button> : null}</div> : null}
