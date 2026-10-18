@@ -16,6 +16,7 @@ CREATE TABLE shops (
   state_code       TEXT,                          -- GST state code, e.g. '27'
   pincode          TEXT,
   phone            TEXT,                            -- one or two normalized mobile/STD-coded landline numbers, comma-separated
+  phone2           TEXT,                            -- optional second shop contact phone
   email            TEXT,
   gstin            TEXT,                          -- EMPTY/NULL = GST not applied, never shown on bill
   tax_inclusive    INTEGER NOT NULL DEFAULT 1,    -- 1 = prices include GST (only used when gstin is set)

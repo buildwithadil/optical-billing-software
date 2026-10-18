@@ -22,6 +22,7 @@ interface ShopSaleRow {
   state_code: string | null;
   pincode: string | null;
   phone: string | null;
+  phone2: string | null;
   email: string | null;
   gstin: string | null;
   tax_inclusive: number;
@@ -220,7 +221,7 @@ function parseLogoIds(value: string | null): string[] {
   }
 }
 
-function snapshotShop(shop: ShopSaleRow, billedBy: string) {
+export function snapshotShop(shop: ShopSaleRow, billedBy: string) {
   return {
     id: shop.id,
     name: shop.name,
@@ -231,6 +232,7 @@ function snapshotShop(shop: ShopSaleRow, billedBy: string) {
     state_code: shop.state_code,
     pincode: shop.pincode,
     phone: shop.phone,
+    phone2: shop.phone2,
     email: shop.email,
     gstin: shop.gstin,
     tax_inclusive: shop.tax_inclusive === 1,
@@ -252,8 +254,9 @@ function snapshotCustomer(customer: CustomerSaleRow) {
   return { ...customer };
 }
 
-function responseSale(row: SaleRow, paidPaise: number, fallbackBilledBy: string | null = null) {
+export function responseSale(row: SaleRow, paidPaise: number, fallbackBilledBy: string | null = null) {
   const shopSnapshot = parseJsonObject(row.shop_snapshot);
+  if (!Object.hasOwn(shopSnapshot, "phone2")) shopSnapshot.phone2 = null;
   shopSnapshot.paper_format = paperFormatFromSnapshot(shopSnapshot);
   if (typeof shopSnapshot.billed_by !== "string" || !shopSnapshot.billed_by.trim()) shopSnapshot.billed_by = fallbackBilledBy;
   return {
@@ -435,7 +438,7 @@ const createSale: Handler<Env> = async (req, res) => {
   }
 
   const shop = await req.env.DB.prepare(
-    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
+    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active

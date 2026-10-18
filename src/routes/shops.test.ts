@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { requireRole } from "../middleware/auth";
 import { shopDeletionConflict, shopPatchUpdate } from "./shops";
-import { shopPatchSchema } from "../../shared/schemas";
+import { shopInputSchema, shopPatchSchema } from "../../shared/schemas";
 
 describe("shop PATCH updates", () => {
   test("converts and writes only sent values, including null, false, and zero-like fields", () => {
@@ -16,6 +16,22 @@ describe("shop PATCH updates", () => {
       fields: ["email", "tax_inclusive", "paper_format", "active"],
       values: [null, 0, "THERMAL80", 0]
     });
+  });
+
+  test("passes the unvalidated optional second phone through the shop patch SQL", () => {
+    const input = shopInputSchema.parse({
+      name: "Main Shop",
+      invoice_prefix: "MAIN",
+      invoice_format: "{PREFIX}/{FY}/{SEQ4}",
+      phone2: "022-12345678"
+    });
+    expect(input.phone2).toBe("022-12345678");
+
+    const patch = shopPatchSchema.parse({
+      id: "00000000-0000-4000-8000-000000000001",
+      phone2: input.phone2
+    });
+    expect(shopPatchUpdate(patch)).toEqual({ fields: ["phone2"], values: ["022-12345678"] });
   });
 });
 

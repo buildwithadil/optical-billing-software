@@ -17,6 +17,7 @@ interface ShopRow {
   state_code: string | null;
   pincode: string | null;
   phone: string | null;
+  phone2: string | null;
   email: string | null;
   gstin: string | null;
   tax_inclusive: number;
@@ -52,6 +53,7 @@ function publicShop(row: ShopRow) {
     state: row.state,
     state_code: row.state_code,
     phone: row.phone,
+    phone2: row.phone2,
     gst_applied: Boolean(row.gstin?.trim()),
     tax_inclusive: row.tax_inclusive === 1,
     upi_vpa: row.upi_vpa,
@@ -69,6 +71,7 @@ function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
     input.state_code ?? null,
     input.pincode ?? null,
     input.phone ?? null,
+    input.phone2 ?? null,
     input.email ?? null,
     input.gstin || null,
     input.tax_inclusive ? 1 : 0,
@@ -87,7 +90,7 @@ function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
 }
 
 const shopPatchColumns = [
-  "name", "legal_name", "address", "city", "state", "state_code", "pincode", "phone", "email", "gstin",
+  "name", "legal_name", "address", "city", "state", "state_code", "pincode", "phone", "phone2", "email", "gstin",
   "tax_inclusive", "upi_vpa", "upi_payee_name", "invoice_prefix", "invoice_format", "logo_data_url",
   "invoice_accent", "invoice_header", "invoice_footer", "invoice_terms", "paper_format", "active"
 ] as const;
@@ -129,7 +132,7 @@ const listShops: Handler<Env> = async (req, res) => {
 
   const rows = user.role === "admin"
     ? await req.env.DB.prepare(
-        `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
+        `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
                 gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
                 logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
                 paper_format, active, created_at, updated_at
@@ -137,7 +140,7 @@ const listShops: Handler<Env> = async (req, res) => {
       ).all<ShopRow>()
     : await req.env.DB
         .prepare(
-          `SELECT s.id, s.name, s.legal_name, s.address, s.city, s.state, s.state_code, s.pincode, s.phone, s.email,
+          `SELECT s.id, s.name, s.legal_name, s.address, s.city, s.state, s.state_code, s.pincode, s.phone, s.phone2, s.email,
                   s.gstin, s.tax_inclusive, s.upi_vpa, s.upi_payee_name, s.invoice_prefix, s.invoice_format,
                   s.logo_data_url, s.invoice_accent, s.invoice_header, s.invoice_footer, s.invoice_terms,
                   s.paper_format, s.active, s.created_at, s.updated_at
@@ -164,11 +167,11 @@ const createShop: Handler<Env> = async (req, res) => {
     req.env.DB
       .prepare(
         `INSERT INTO shops
-         (id, name, legal_name, address, city, state, state_code, pincode, phone, email,
+         (id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
           gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
           logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
           paper_format, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(id, ...shopValues(input), at, at),
     auditStatement(req.env, {
@@ -183,7 +186,7 @@ const createShop: Handler<Env> = async (req, res) => {
   ]);
 
   const row = await req.env.DB.prepare(
-    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
+    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active, created_at, updated_at
@@ -197,7 +200,7 @@ export const patchShop: Handler<Env> = async (req, res) => {
   if (!user) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
   const parsed = await parseJson(req, shopPatchSchema);
   const existing = await req.env.DB.prepare(
-    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
+    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active, created_at, updated_at
@@ -224,7 +227,7 @@ export const patchShop: Handler<Env> = async (req, res) => {
   }).run();
 
   const row = await req.env.DB.prepare(
-    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
+    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active, created_at, updated_at
