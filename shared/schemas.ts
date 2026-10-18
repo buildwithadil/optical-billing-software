@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prescriptionInputSchema } from "./rx";
 import { hasAccessibleAccent, hasThemeAccentContrast, isDangerHue } from "./theme";
 import { MAX_GST_RATE_BP, MAX_MONEY_PAISE, MAX_QUANTITY, MAX_SALE_ITEMS, MAX_UNIT_PRICE_PAISE } from "./money";
+import { paperFormatSchema } from "./paper-format";
 
 export { prescriptionInputSchema } from "./rx";
 
@@ -120,7 +121,7 @@ export const generalSettingsSchema = z.object({
   appName: z.string().trim().min(1).max(120),
   defaultTaxInclusive: z.boolean(),
   invoiceDefaultFormat: z.string().trim().min(1).max(120),
-  invoiceDefaultPaperSize: z.enum(["A4", "THERMAL80"])
+  invoiceDefaultPaperFormat: paperFormatSchema
 });
 
 export const shopSchema = z.object({
@@ -145,7 +146,7 @@ export const shopSchema = z.object({
   invoice_header: z.string().nullable(),
   invoice_footer: z.string().nullable(),
   invoice_terms: z.string().nullable(),
-  paper_size: z.enum(["A4", "THERMAL80"]),
+  paper_format: paperFormatSchema,
   active: z.boolean(),
   created_at: z.string(),
   updated_at: z.string()
@@ -172,7 +173,7 @@ export const shopInputSchema = z.object({
   invoice_header: nullableText(1000),
   invoice_footer: nullableText(1000),
   invoice_terms: nullableText(2000),
-  paper_size: z.enum(["A4", "THERMAL80"]).default("A4"),
+  paper_format: paperFormatSchema.default("5X7"),
   active: z.boolean().default(true)
 });
 
@@ -187,7 +188,7 @@ export const shopPatchSchema = z.object({
   invoice_format: z.string().trim().min(1).max(120).optional(),
   logo_data_url: imageDataUrlSchema.nullable().optional(), invoice_accent: accessibleInvoiceAccentSchema.nullable().optional(),
   invoice_header: nullableText(1000), invoice_footer: nullableText(1000), invoice_terms: nullableText(2000),
-  paper_size: z.enum(["A4", "THERMAL80"]).optional(), active: z.boolean().optional()
+  paper_format: paperFormatSchema.optional(), active: z.boolean().optional()
 }).strict();
 
 export const adminUserSchema = z.object({

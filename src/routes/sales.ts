@@ -3,6 +3,7 @@ import type { Handler } from "blazefw";
 import { formatInvoiceNumber, financialYear } from "../../shared/invoice";
 import { calculateSaleTotals, type SaleLineInput } from "../../shared/totals";
 import { paymentSummary } from "../../shared/payments";
+import { paperFormatFromSnapshot } from "../../shared/paper-format";
 import { cancelSaleSchema, paymentCreateSchema, refundCreateSchema, saleCreateSchema, saleListQuerySchema } from "../../shared/schemas";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
@@ -32,7 +33,7 @@ interface ShopSaleRow {
   invoice_header: string | null;
   invoice_footer: string | null;
   invoice_terms: string | null;
-  paper_size: "A4" | "THERMAL80";
+  paper_format: "5X7" | "A4" | "THERMAL80";
   active: number;
 }
 
@@ -222,7 +223,7 @@ function snapshotShop(shop: ShopSaleRow, billedBy: string) {
     invoice_header: shop.invoice_header,
     invoice_footer: shop.invoice_footer,
     invoice_terms: shop.invoice_terms,
-    paper_size: shop.paper_size,
+    paper_format: shop.paper_format,
     billed_by: billedBy
   };
 }
@@ -233,6 +234,7 @@ function snapshotCustomer(customer: CustomerSaleRow) {
 
 function responseSale(row: SaleRow, paidPaise: number, fallbackBilledBy: string | null = null) {
   const shopSnapshot = parseJsonObject(row.shop_snapshot);
+  shopSnapshot.paper_format = paperFormatFromSnapshot(shopSnapshot);
   if (typeof shopSnapshot.billed_by !== "string" || !shopSnapshot.billed_by.trim()) shopSnapshot.billed_by = fallbackBilledBy;
   return {
     ...row,
@@ -390,7 +392,7 @@ const createSale: Handler<Env> = async (req, res) => {
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
-            paper_size, active
+            paper_format, active
      FROM shops WHERE id = ? AND active = 1`
   ).bind(input.shop_id).first<ShopSaleRow>();
   if (!shop) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });

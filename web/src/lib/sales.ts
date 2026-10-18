@@ -1,3 +1,5 @@
+import type { PaperFormat } from "../../../shared/paper-format";
+
 export interface ShopSnapshot {
   id: string;
   name: string;
@@ -20,7 +22,9 @@ export interface ShopSnapshot {
   invoice_header: string | null;
   invoice_footer: string | null;
   invoice_terms: string | null;
-  paper_size: "A4" | "THERMAL80";
+  paper_format: PaperFormat;
+  /** Present only on legacy cached snapshots; the API normalizes it to paper_format. */
+  paper_size?: "A4" | "THERMAL80";
   billed_by: string | null;
 }
 

@@ -5,7 +5,7 @@ export const defaultGeneralSettings: GeneralSettings = {
   appName: defaultTheme.appName,
   defaultTaxInclusive: true,
   invoiceDefaultFormat: "{PREFIX}/{FY}/{SEQ4}",
-  invoiceDefaultPaperSize: "A4"
+  invoiceDefaultPaperFormat: "5X7"
 };
 
 interface SettingRow {

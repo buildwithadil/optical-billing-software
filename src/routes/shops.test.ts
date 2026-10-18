@@ -9,11 +9,12 @@ describe("shop PATCH updates", () => {
       id: "00000000-0000-4000-8000-000000000001",
       email: null,
       tax_inclusive: false,
+      paper_format: "THERMAL80",
       active: false
     });
     expect(shopPatchUpdate(patch)).toEqual({
-      fields: ["email", "tax_inclusive", "active"],
-      values: [null, 0, 0]
+      fields: ["email", "tax_inclusive", "paper_format", "active"],
+      values: [null, 0, "THERMAL80", 0]
     });
   });
 });

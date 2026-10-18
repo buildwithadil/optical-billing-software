@@ -29,7 +29,7 @@ interface ShopRow {
   invoice_header: string | null;
   invoice_footer: string | null;
   invoice_terms: string | null;
-  paper_size: "A4" | "THERMAL80";
+  paper_format: "5X7" | "A4" | "THERMAL80";
   active: number;
   created_at: string;
   updated_at: string;
@@ -81,7 +81,7 @@ function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
     input.invoice_header ?? null,
     input.invoice_footer ?? null,
     input.invoice_terms ?? null,
-    input.paper_size,
+    input.paper_format,
     input.active ? 1 : 0
   ];
 }
@@ -108,7 +108,7 @@ export function rowToInput(row: ShopRow) {
     invoice_header: row.invoice_header,
     invoice_footer: row.invoice_footer,
     invoice_terms: row.invoice_terms,
-    paper_size: row.paper_size,
+    paper_format: row.paper_format,
     active: row.active === 1
   };
 }
@@ -121,7 +121,7 @@ export function mergeShopPatch(row: ShopRow, patch: ReturnType<typeof shopPatchS
 const shopPatchColumns = [
   "name", "legal_name", "address", "city", "state", "state_code", "pincode", "phone", "email", "gstin",
   "tax_inclusive", "upi_vpa", "upi_payee_name", "invoice_prefix", "invoice_format", "logo_data_url",
-  "invoice_accent", "invoice_header", "invoice_footer", "invoice_terms", "paper_size", "active"
+  "invoice_accent", "invoice_header", "invoice_footer", "invoice_terms", "paper_format", "active"
 ] as const;
 
 export function shopPatchUpdate(patch: ReturnType<typeof shopPatchSchema.parse>) {
@@ -164,7 +164,7 @@ const listShops: Handler<Env> = async (req, res) => {
         `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
                 gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
                 logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
-                paper_size, active, created_at, updated_at
+                paper_format, active, created_at, updated_at
          FROM shops ORDER BY name COLLATE NOCASE LIMIT 200`
       ).all<ShopRow>()
     : await req.env.DB
@@ -172,7 +172,7 @@ const listShops: Handler<Env> = async (req, res) => {
           `SELECT s.id, s.name, s.legal_name, s.address, s.city, s.state, s.state_code, s.pincode, s.phone, s.email,
                   s.gstin, s.tax_inclusive, s.upi_vpa, s.upi_payee_name, s.invoice_prefix, s.invoice_format,
                   s.logo_data_url, s.invoice_accent, s.invoice_header, s.invoice_footer, s.invoice_terms,
-                  s.paper_size, s.active, s.created_at, s.updated_at
+                  s.paper_format, s.active, s.created_at, s.updated_at
            FROM shops AS s
            INNER JOIN user_shops AS us ON us.shop_id = s.id
            WHERE us.user_id = ? AND s.active = 1
@@ -199,7 +199,7 @@ const createShop: Handler<Env> = async (req, res) => {
          (id, name, legal_name, address, city, state, state_code, pincode, phone, email,
           gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
           logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
-          paper_size, active, created_at, updated_at)
+          paper_format, active, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(id, ...shopValues(input), at, at),
@@ -218,7 +218,7 @@ const createShop: Handler<Env> = async (req, res) => {
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
-            paper_size, active, created_at, updated_at
+            paper_format, active, created_at, updated_at
      FROM shops WHERE id = ?`
   ).bind(id).first<ShopRow>();
   res.status(201).json(row ? adminShop(row) : { id });
@@ -232,7 +232,7 @@ const patchShop: Handler<Env> = async (req, res) => {
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
-            paper_size, active, created_at, updated_at
+            paper_format, active, created_at, updated_at
      FROM shops WHERE id = ?`
   ).bind(parsed.id).first<ShopRow>();
   if (!existing) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
@@ -258,7 +258,7 @@ const patchShop: Handler<Env> = async (req, res) => {
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
             logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
-            paper_size, active, created_at, updated_at
+            paper_format, active, created_at, updated_at
      FROM shops WHERE id = ?`
   ).bind(parsed.id).first<ShopRow>();
   res.json(row ? adminShop(row) : { id: parsed.id });

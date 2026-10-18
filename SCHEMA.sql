@@ -28,7 +28,8 @@ CREATE TABLE shops (
   invoice_header   TEXT,
   invoice_footer   TEXT,
   invoice_terms    TEXT,
-  paper_size       TEXT NOT NULL DEFAULT 'A4' CHECK (paper_size IN ('A4','THERMAL80')),
+  paper_size       TEXT NOT NULL DEFAULT 'A4' CHECK (paper_size IN ('A4','THERMAL80')), -- legacy snapshot compatibility
+  paper_format     TEXT NOT NULL DEFAULT '5X7' CHECK (paper_format IN ('5X7','A4','THERMAL80')),
   active           INTEGER NOT NULL DEFAULT 1,
   created_at       TEXT NOT NULL,
   updated_at       TEXT NOT NULL

@@ -182,7 +182,14 @@
     line-height: 1.35;
   }
 
-  .invoice-page[data-paper-size="THERMAL80"] {
+  .invoice-page[data-paper-format="5X7"] {
+    width: 127mm;
+    min-height: 178mm;
+    padding: 7mm;
+    font-size: 8.5pt;
+  }
+
+  .invoice-page[data-paper-format="THERMAL80"] {
     width: 80mm;
     min-height: 0;
     padding: 4mm;
@@ -233,21 +240,37 @@
   .invoice-watermark { position: absolute; top: 45%; left: 50%; z-index: 0; color: rgb(10 10 11 / 0.12); font-size: 48pt; font-weight: 900; letter-spacing: .12em; transform: translate(-50%, -50%) rotate(-24deg); pointer-events: none; }
   .invoice-page > *:not(.invoice-watermark) { position: relative; z-index: 1; }
 
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-header { display: block; text-align: center; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-shop-identity { justify-content: center; text-align: center; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-heading-block { margin-top: 8px; text-align: center; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-title { font-size: 14pt; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-meta { font-size: 8pt; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-table th { font-size: 6.5pt; padding: 4px 2px; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-table td { padding: 5px 2px; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-table th:nth-child(2), .invoice-page[data-paper-size="THERMAL80"] .invoice-table td:nth-child(2) { display: none; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-table .invoice-item-cell { min-width: 0; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-customer-block { display: block; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-customer-address { max-width: none; margin-top: 5px; text-align: left; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-totals-section { display: block; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-totals { width: 100%; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-payment-row { display: block; }
-  .invoice-page[data-paper-size="THERMAL80"] .invoice-payment-row strong { display: block; text-align: right; }
+  .invoice-page[data-paper-format="5X7"] .invoice-header { gap: 10px; padding-bottom: 7px; }
+  .invoice-page[data-paper-format="5X7"] .invoice-logo { width: 36px; height: 36px; }
+  .invoice-page[data-paper-format="5X7"] .invoice-shop-name { font-size: 14pt; }
+  .invoice-page[data-paper-format="5X7"] .invoice-title { font-size: 15pt; }
+  .invoice-page[data-paper-format="5X7"] .invoice-heading-block { max-width: 42%; }
+  .invoice-page[data-paper-format="5X7"] .invoice-meta { padding: 7px 0; }
+  .invoice-page[data-paper-format="5X7"] .invoice-section { margin-top: 8px; }
+  .invoice-page[data-paper-format="5X7"] .invoice-section-title { margin-bottom: 4px; font-size: 8pt; }
+  .invoice-page[data-paper-format="5X7"] .invoice-customer-block { padding: 6px; }
+  .invoice-page[data-paper-format="5X7"] .invoice-table th { padding: 3px 2px; font-size: 6.5pt; }
+  .invoice-page[data-paper-format="5X7"] .invoice-table td { padding: 4px 2px; }
+  .invoice-page[data-paper-format="5X7"] .invoice-table .invoice-item-cell { min-width: 70px; }
+  .invoice-page[data-paper-format="5X7"] .invoice-totals { width: min(100%, 70mm); }
+  .invoice-page[data-paper-format="5X7"] .invoice-prescription { padding: 6px; }
+  .invoice-page[data-paper-format="5X7"] .invoice-footer { margin-top: 9px; padding-top: 6px; }
+
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-header { display: block; text-align: center; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-shop-identity { justify-content: center; text-align: center; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-heading-block { margin-top: 8px; text-align: center; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-title { font-size: 14pt; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-meta { font-size: 8pt; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-table th { font-size: 6.5pt; padding: 4px 2px; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-table td { padding: 5px 2px; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-table th:nth-child(2), .invoice-page[data-paper-format="THERMAL80"] .invoice-table td:nth-child(2) { display: none; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-table .invoice-item-cell { min-width: 0; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-customer-block { display: block; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-customer-address { max-width: none; margin-top: 5px; text-align: left; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-totals-section { display: block; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-totals { width: 100%; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-payment-row { display: block; }
+  .invoice-page[data-paper-format="THERMAL80"] .invoice-payment-row strong { display: block; text-align: right; }
 
   @media print {
     html, body { background: white !important; color: black !important; }
@@ -255,10 +278,13 @@
     .invoice-screen { padding: 0; background: white; color: black; }
     .invoice-toolbar, .no-print { display: none !important; }
     .invoice-page { width: 100%; max-width: none; min-height: 0; margin: 0; padding: 0; }
-    .invoice-page[data-paper-size="THERMAL80"] { width: 72mm; padding: 0; font-size: 8pt; }
-    .invoice-page[data-paper-size="THERMAL80"] .invoice-logo { width: 36px; height: 36px; }
-    .invoice-page[data-paper-size="THERMAL80"] .invoice-shop-name { font-size: 13pt; }
-    .invoice-page[data-paper-size="THERMAL80"] .invoice-watermark { font-size: 26pt; }
+    .invoice-page[data-paper-format="5X7"] { width: 127mm; min-height: 178mm; padding: 0; font-size: 8.5pt; }
+    .invoice-page[data-paper-format="5X7"] .invoice-logo { width: 36px; height: 36px; }
+    .invoice-page[data-paper-format="5X7"] .invoice-watermark { font-size: 32pt; }
+    .invoice-page[data-paper-format="THERMAL80"] { width: 72mm; padding: 0; font-size: 8pt; }
+    .invoice-page[data-paper-format="THERMAL80"] .invoice-logo { width: 36px; height: 36px; }
+    .invoice-page[data-paper-format="THERMAL80"] .invoice-shop-name { font-size: 13pt; }
+    .invoice-page[data-paper-format="THERMAL80"] .invoice-watermark { font-size: 26pt; }
   }
   @media screen and (max-width: 640px) {
     .invoice-screen { padding: 16px; }

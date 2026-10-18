@@ -59,7 +59,7 @@ If a task seems to need one of these, stop and ask.
 ├─ AGENT.md  PROMPTS.md  SCHEMA.sql
 ├─ wrangler.toml
 ├─ package.json
-├─ migrations/            # 0001_init.sql, 0002_... (never edit applied ones)
+├─ migrations/            # 0001_init.sql, 0002_..., 0003_... (never edit applied ones)
 ├─ shared/                # pure TS used by BOTH worker and web
 │   ├─ money.ts           # paise helpers, formatting
 │   ├─ gst.ts             # tax calculation (pure, tested)
@@ -235,7 +235,7 @@ Conventions
 - Admin picks accent color, app name, logo, corner style (soft / round), font (system / Inter), default mode (auto / light / dark).
 - Derive hover/tint/ring colors from the single accent with `color-mix()`. **Enforce a contrast check** (WCAG AA) and block unreadable accent choices.
 - Theme is loaded from `GET /api/settings/theme` at startup and **cached in localStorage** to avoid a color flash.
-- **Invoice branding is per shop**: logo, accent, header/footer text, paper size (A4 / thermal 80 mm).
+- **Invoice branding is per shop**: logo, accent, header/footer text, paper format (5×7 portrait / A4 / thermal 80 mm).
 - Logos are stored as a **small base64 data URL in D1** (client-side resized to ≤ 300 px, ≤ 150 KB). No R2.
 
 **Screens**
@@ -269,7 +269,7 @@ Not a full offline-first sync. Required behavior:
 
 ## 11. Invoice & printing
 
-- Render the invoice as a dedicated **print-optimised page/component** (print CSS, `@page` size from the shop's paper setting). "Print / Save PDF" calls `window.print()`; the user saves as PDF from the dialog. No server PDF.
+- Render the invoice as a dedicated **print-optimised page/component** (print CSS, `@page` size from the shop's paper format: 5×7 portrait, A4 or thermal 80 mm). "Print / Save PDF" calls `window.print()`; the user saves as PDF from the dialog. No server PDF.
 - Content (top to bottom): shop logo + name + address + phone; GSTIN **only if GST applied**; document title (**Invoice** / **Tax Invoice**; **CANCELLED** watermark if cancelled); invoice no + date; customer name + phone; items table (name, details, qty, rate, amount; **HSN + tax columns only if GST applied**); discount; tax breakup (**only if GST applied**); round-off; **Total**; payments received (date, method, amount); **Paid** and **Balance due**; prescription block (R/L SPH CYL AXIS ADD + PD) when the sale has one; footer/terms text; "Thank you".
 - All values come from the **sale snapshot**, never live settings.
 - Also produce a compact **thermal 80 mm** layout.

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { formatINR } from "../../../shared/money";
+import { paperFormatFromSnapshot } from "../../../shared/paper-format";
 import { formatAxis, formatRxValue } from "../../../shared/rx";
 import { bestContrastText } from "../../../shared/theme";
 import type { SaleResponse } from "../lib/sales";
@@ -70,6 +71,7 @@ function Section({ title, children, className = "" }: { title?: string; children
 
 export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
   const shop = sale.shop_snapshot;
+  const paperFormat = paperFormatFromSnapshot(shop);
   const gst = sale.gst_applied;
   const interstate = Boolean(shop.state_code && sale.customer_snapshot.state_code && shop.state_code !== sale.customer_snapshot.state_code);
   const configuredAccent = shop.invoice_accent?.trim() ?? "";
@@ -83,7 +85,7 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
   } as CSSProperties;
 
   return <>
-    <style>{`@media print { @page { size: ${shop.paper_size === "THERMAL80" ? "80mm auto" : "A4"}; margin: ${shop.paper_size === "THERMAL80" ? "4mm" : "10mm"}; } }`}</style>
+    <style>{`@media print { @page { size: ${paperFormat === "THERMAL80" ? "80mm auto" : paperFormat === "5X7" ? "5in 7in" : "A4"}; margin: ${paperFormat === "THERMAL80" ? "4mm" : paperFormat === "5X7" ? "6mm" : "10mm"}; } }`}</style>
     <main className="invoice-screen">
       <div className="invoice-toolbar no-print">
          <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onBack}>← Back</Button>
@@ -103,7 +105,7 @@ export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
         <div className="mt-5 flex gap-2"><Button variant="primary" type="button" onClick={() => window.print()}>Print / Save PDF</Button><Button variant="secondary" type="button" onClick={onNewSale}>New sale</Button></div>
       </section>
 
-      <article className="invoice-page" data-paper-size={shop.paper_size} style={invoiceStyle}>
+      <article className="invoice-page" data-paper-format={paperFormat} style={invoiceStyle}>
         {sale.status === "cancelled" ? <div className="invoice-watermark" aria-hidden="true">CANCELLED</div> : null}
         <header className="invoice-header">
           <div className="invoice-shop-identity">

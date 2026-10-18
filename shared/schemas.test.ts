@@ -14,6 +14,8 @@ describe("request query schemas", () => {
     const base = { name: "Main shop", invoice_prefix: "MAIN", invoice_format: "{PREFIX}/{SEQ4}" };
     expect(shopInputSchema.safeParse({ ...base, invoice_accent: "#2563eb" }).success).toBe(true);
     expect(shopInputSchema.safeParse({ ...base, invoice_accent: "#nothex" }).success).toBe(false);
+    expect(shopInputSchema.parse(base).paper_format).toBe("5X7");
+    expect(shopInputSchema.safeParse({ ...base, paper_format: "A4" }).success).toBe(true);
   });
 
   test("keeps partial shop and category patches partial", () => {
