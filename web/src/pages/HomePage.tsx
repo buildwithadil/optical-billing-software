@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
@@ -26,12 +26,19 @@ function ShopHome() {
   const [dues, setDues] = useState<DueRow[]>([]);
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [billedToday, setBilledToday] = useState(0);
   const [retryKey, setRetryKey] = useState(0);
   const activeShop = shops.find((shop) => shop.id === activeShopId);
-  const validation = useSchemaForm(saleListQuerySchema, { q: query });
+  const searchQuery = debouncedQuery.trim().length >= 2 ? debouncedQuery.trim() : "";
+  const validation = useSchemaForm(saleListQuerySchema, { q: searchQuery });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query), 300);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -46,7 +53,7 @@ function ShopHome() {
     const init = { signal: controller.signal };
     void Promise.all([
       apiRequest<{ dues: DueRow[] }>(`/api/reports/dues?${params}`, init),
-      apiRequest<{ sales: SaleRow[] }>(`/api/sales?${params}&limit=8`, init),
+       apiRequest<{ sales: SaleRow[] }>(`/api/sales?${params}${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}&limit=8`, init),
       apiRequest<TodayResponse>(`/api/reports/today?${params}`, init)
     ]).then(([dueResponse, salesResponse, reportResponse]) => {
       if (controller.signal.aborted) return;
@@ -59,12 +66,7 @@ function ShopHome() {
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [activeShopId, retryKey]);
-
-  const filteredSales = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return needle ? sales.filter((sale) => `${sale.invoice_no} ${sale.customer_name} ${sale.customer_phone}`.toLowerCase().includes(needle)) : sales;
-  }, [query, sales]);
+  }, [activeShopId, retryKey, searchQuery]);
   const totalDue = dues.reduce((sum, due) => sum + due.due_paise, 0);
   if (!user) return null;
 
@@ -92,8 +94,8 @@ function ShopHome() {
         <section className="mt-10">
           <h2 className="font-display text-xl font-bold">Recent sales</h2>
           <p className="mt-1 text-sm text-muted">The latest eight sales at {activeShop.name}.</p>
-          <form {...validation.formProps} className="mt-4" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}><SearchField {...validation.field("q")} label="Search recent sales" placeholder="Invoice, customer or phone" value={query} onChange={(event) => setQuery(event.target.value)} /></form>
-          {loading ? <div className="mt-4 space-y-1">{[1, 2, 3].map((item) => <Skeleton className="h-16" key={item} />)}</div> : !error && (filteredSales.length === 0 ? <EmptyState title={query ? "No matching recent sales" : "No recent sales"} description={query ? "Try a different search or open all sales." : "Saved sales will appear here."} /> : <div className="mt-4">{filteredSales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.customer_name} subtitle={`${sale.invoice_no} · ${displayDate(new Date(sale.created_at))}`} value={<><MoneyText paise={sale.total_paise} /><Badge variant={sale.payment_status === "Paid" ? "paid" : sale.payment_status === "Due" ? "due" : "cancelled"}>{sale.payment_status}</Badge></>} />)}</div>)}
+           <form {...validation.formProps} className="mt-4" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}><SearchField {...validation.field("q")} label="Search recent sales" placeholder="Name, phone or invoice no" value={query} onChange={(event) => setQuery(event.target.value)} /></form>
+           {loading ? <div className="mt-4 space-y-1">{[1, 2, 3].map((item) => <Skeleton className="h-16" key={item} />)}</div> : !error && (sales.length === 0 ? <EmptyState title={query ? "No matching recent sales" : "No recent sales"} description={query ? "Try a different search or open all sales." : "Saved sales will appear here."} /> : <div className="mt-4">{sales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.customer_name} subtitle={`${sale.invoice_no} · ${displayDate(new Date(sale.created_at))}`} value={<><MoneyText paise={sale.total_paise} /><Badge variant={sale.payment_status === "Paid" ? "paid" : sale.payment_status === "Due" ? "due" : "cancelled"}>{sale.payment_status}</Badge></>} />)}</div>)}
         </section>
         <section className="mt-10 scroll-mt-6" id="dues">
           <h2 className="font-display text-xl font-bold">Dues</h2>

@@ -25,7 +25,8 @@ export function SalesPage() {
   const [status, setStatus] = useState<"all" | "Due" | "Paid">("all");
   const [date, setDate] = useState("");
   const activeShop = shops.find((shop) => shop.id === activeShopId);
-  const validation = useSchemaForm(saleListQuerySchema, { shop: activeShopId ?? undefined, q: query, from: date || undefined, to: date || undefined });
+  const searchQuery = query.trim().length >= 2 ? query.trim() : "";
+  const validation = useSchemaForm(saleListQuerySchema, { shop: activeShopId ?? undefined, q: searchQuery, from: date || undefined, to: date || undefined });
 
   return (
     <Page width="list" className="py-8 sm:py-10">
@@ -35,11 +36,11 @@ export function SalesPage() {
       </header>
       {!activeShop ? <EmptyState title="No shop available" description="An active assigned shop is required to view sales." /> : <>
         <form {...validation.formProps} className="mt-8 grid gap-4 sm:grid-cols-[minmax(0,1fr)_180px]" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}>
-          <SearchField {...validation.field("q")} label="Search sales" placeholder="Invoice, customer or phone" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <SearchField {...validation.field("q")} label="Search sales" placeholder="Name, phone or invoice no" value={query} onChange={(event) => setQuery(event.target.value)} />
           <Input {...validation.field("from")} label="Date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
         </form>
         <SegmentedControl className="mt-5 max-w-md" label="Payment status" value={status} options={[{ value: "all", label: "All" }, { value: "Due", label: "Due" }, { value: "Paid", label: "Paid" }]} onChange={setStatus} />
-        {validation.valid ? <SalesList key={JSON.stringify([activeShopId, query.trim(), status, date])} shopId={activeShop.id} query={query.trim()} status={status} date={date} /> : null}
+        {validation.valid ? <SalesList key={JSON.stringify([activeShopId, searchQuery, status, date])} shopId={activeShop.id} query={searchQuery} status={status} date={date} /> : null}
       </>}
     </Page>
   );
@@ -72,7 +73,7 @@ function SalesList({ shopId, query, status, date }: { shopId: string; query: str
         })
         .catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught instanceof ApiError ? caught.message : "Sales could not be loaded."); })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    }, query && !cursor ? 250 : 0);
+    }, query && !cursor ? 300 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [shopId, query, status, date, cursor, retryKey]);
 

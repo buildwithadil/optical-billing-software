@@ -1,6 +1,6 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, Check, ChevronRight, Eye, EyeOff, Plus } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { auditResponseSchema, categoryListResponseSchema, lensNameListResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
 import { accentForSurface, bestContrastText } from "../../../shared/theme";
@@ -9,9 +9,9 @@ import { useAuth } from "../auth/AuthContext";
 import { useTheme } from "../theme/ThemeProvider";
 import { Badge, BottomSheet, Button, ColorInput, Field, FileInput, Input, Page, Select, Textarea } from "../components/ui";
 import { useSchemaForm } from "../hooks/useSchemaForm";
-import { auditQuerySchema, createUserResetPasswordSchema, imageDataUrlSchema } from "../../../shared/schemas";
-import { catalogFormSchema, createUserFormSchema, userEditFormSchema } from "../lib/form-schemas";
-import { diffFormRows, diffFormValues } from "../lib/form-validation";
+import { auditQuerySchema, catalogNameSchema, createUserResetPasswordSchema, imageDataUrlSchema } from "../../../shared/schemas";
+import { createUserFormSchema, userEditFormSchema } from "../lib/form-schemas";
+import { diffFormValues } from "../lib/form-validation";
 
 type SettingsSection = "home" | "shops" | "users" | "categories" | "branding" | "data";
 const sections: Array<{ id: Exclude<SettingsSection, "home">; label: string; path: string }> = [
@@ -191,85 +191,76 @@ function UsersSection({ shops, notify }: { shops: Shop[]; notify: (message: stri
 
 function PlaceholderSection({ title }: { title: string }) { return <div className="max-w-[560px] border-y border-rule py-6 text-sm text-muted">{title} settings</div>; }
 
-function CategoriesSection({ notify, onDirtyChange }: { notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
+type CatalogListItem = Category | LensName;
+
+function CatalogList({ title, kind, items, onReload }: { title: string; kind: "category" | "lens"; items: CatalogListItem[]; onReload: () => Promise<void> }) {
+  const { user } = useAuth();
+  const canManageVisibility = user?.role === "admin";
+  const [newName, setNewName] = useState("");
+  const [newError, setNewError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState("");
+  const [hiddenOpen, setHiddenOpen] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [rowState, setRowState] = useState<Record<string, { saved?: boolean; error?: string }>>({});
+  const skipBlur = useRef(false);
+  const ordered = [...items].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name));
+  const visible = ordered.filter((item) => item.active);
+  const hidden = ordered.filter((item) => !item.active);
+  const path = kind === "category" ? "/api/categories" : "/api/lens-names";
+  const errorFor = (caught: unknown) => errorText(caught);
+  function markSaved(id: string) { setRowState((current) => ({ ...current, [id]: { saved: true } })); window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800); }
+  async function add(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const result = catalogNameSchema.safeParse(newName);
+    if (!result.success) { setNewError(result.error.issues[0]?.message ?? "Enter a valid name"); return; }
+    setSavingId("new"); setNewError(null);
+    try { await jsonRequest(path, "POST", kind === "category" ? { name: result.data, sort_order: ordered.length, active: true } : { name: result.data }); setNewName(""); await onReload(); }
+    catch (caught) { setNewError(errorFor(caught)); } finally { setSavingId(null); }
+  }
+  function beginRename(item: CatalogListItem) { setEditingId(item.id); setEditingName(item.name); setRowState((current) => ({ ...current, [item.id]: {} })); }
+  function cancelRename() { setEditingId(null); setEditingName(""); }
+  async function saveRename(item: CatalogListItem) {
+    if (savingId === item.id) return; const result = catalogNameSchema.safeParse(editingName);
+    if (!result.success) { setRowState((current) => ({ ...current, [item.id]: { error: result.error.issues[0]?.message ?? "Enter a valid name" } })); return; }
+    if (result.data === item.name) { cancelRename(); return; }
+    setSavingId(item.id); setRowState((current) => ({ ...current, [item.id]: {} }));
+    try { await jsonRequest(path, "PATCH", { id: item.id, name: result.data }); cancelRename(); await onReload(); markSaved(item.id); }
+    catch (caught) { setEditingName(item.name); setRowState((current) => ({ ...current, [item.id]: { error: errorFor(caught) } })); } finally { setSavingId(null); }
+  }
+  async function toggleVisibility(item: CatalogListItem) {
+    if (!canManageVisibility || savingId === item.id) return; setSavingId(item.id); setRowState((current) => ({ ...current, [item.id]: {} }));
+    try { await jsonRequest(path, "PATCH", { id: item.id, active: !item.active }); await onReload(); markSaved(item.id); }
+    catch (caught) { setRowState((current) => ({ ...current, [item.id]: { error: errorFor(caught) } })); } finally { setSavingId(null); }
+  }
+  async function move(item: CatalogListItem, direction: -1 | 1) {
+    if (!canManageVisibility || savingId === item.id) return; const group = item.active ? visible : hidden; const index = group.findIndex((candidate) => candidate.id === item.id); const target = group[index + direction]; if (!target) return;
+    const nextGroup = [...group]; [nextGroup[index], nextGroup[index + direction]] = [nextGroup[index + direction], nextGroup[index]]; const nextOrder = item.active ? [...nextGroup, ...hidden] : [...visible, ...nextGroup];
+    setSavingId(item.id); setRowState((current) => ({ ...current, [item.id]: {} }));
+    try { await Promise.all(nextOrder.map((candidate, sort_order) => candidate.sort_order === sort_order ? Promise.resolve() : jsonRequest(path, "PATCH", { id: candidate.id, sort_order }))); await onReload(); markSaved(item.id); }
+    catch (caught) { setRowState((current) => ({ ...current, [item.id]: { error: errorFor(caught) } })); await onReload(); } finally { setSavingId(null); }
+  }
+  function row(item: CatalogListItem, index: number, group: CatalogListItem[]): ReactNode {
+    const status = rowState[item.id];
+    return <div className="border-b border-rule last:border-b-0" key={item.id}><div className="flex min-h-12 items-center gap-2 py-1">
+      {editingId === item.id ? <Input className="h-11 flex-1" autoFocus value={editingName} onChange={(event) => setEditingName(event.target.value)} onBlur={() => { if (skipBlur.current) { skipBlur.current = false; return; } void saveRename(item); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveRename(item); } if (event.key === "Escape") { skipBlur.current = true; cancelRename(); } }} maxLength={40} /> : <button className="min-w-0 flex-1 truncate py-2 text-left font-medium hover:underline" type="button" onClick={() => beginRename(item)}>{item.name}</button>}
+      {status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
+      {canManageVisibility ? <button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={item.active ? `Hide ${item.name}` : `Show ${item.name}`} aria-pressed={item.active} disabled={savingId === item.id} onClick={() => void toggleVisibility(item)}>{item.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}</button> : null}
+      {canManageVisibility ? <><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} up`} disabled={index === 0 || savingId !== null} onClick={() => void move(item, -1)}><ChevronUp className="size-4" /></button><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} down`} disabled={index === group.length - 1 || savingId !== null} onClick={() => void move(item, 1)}><ChevronDown className="size-4" /></button></> : null}
+    </div>{status?.error ? <p className="pb-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>;
+  }
+  return <section className="min-w-0"><header className="flex items-baseline justify-between gap-3 border-b border-rule pb-3"><h3 className="font-display text-xl font-bold">{title}</h3><span className="text-sm text-muted">{items.length}</span></header>
+    <form className="flex items-end gap-2 border-b border-rule py-4" onSubmit={(event) => void add(event)}><Input wrapperClassName="min-w-0 flex-1" label={kind === "category" ? "Add category" : "Add lens name"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /><Button variant="secondary" type="submit" disabled={savingId === "new"} loading={savingId === "new"}><Plus className="size-4" />Add</Button></form>
+    {newError ? <p className="border-b border-rule py-2 text-sm text-danger" role="alert">{newError}</p> : null}<div>{visible.map((item, index) => row(item, index, visible))}</div>
+    {hidden.length ? <div className="border-t border-rule"><button className="flex min-h-12 w-full items-center justify-between text-left text-sm font-medium text-muted" type="button" aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((current) => !current)}><span>Hidden ({hidden.length})</span>{hiddenOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}</button>{hiddenOpen ? hidden.map((item, index) => row(item, index, hidden)) : null}</div> : null}</section>;
+}
+
+function CategoriesSection() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [lensNames, setLensNames] = useState<LensName[]>([]);
-  const [baselineCategories, setBaselineCategories] = useState<Category[]>([]);
-  const [baselineLensNames, setBaselineLensNames] = useState<LensName[]>([]);
-  const [newCategory, setNewCategory] = useState("");
-  const [newLensName, setNewLensName] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const validation = useSchemaForm(catalogFormSchema, {
-    categories: diffFormRows(baselineCategories, categories),
-    lens_names: diffFormRows(baselineLensNames, lensNames),
-    new_category: newCategory.trim() || undefined,
-    new_lens: newLensName.trim() || undefined
-  });
-
-  async function load() {
-    try {
-      const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]);
-      const nextCategories = categoryListResponseSchema.parse(categoryPayload).categories;
-      const nextLensNames = lensNameListResponseSchema.parse(lensPayload).lens_names;
-      setCategories(nextCategories); setBaselineCategories(nextCategories);
-      setLensNames(nextLensNames); setBaselineLensNames(nextLensNames);
-    } catch (caught) { setError(errorText(caught)); }
-  }
+  async function load() { try { const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]); setCategories(categoryListResponseSchema.parse(categoryPayload).categories); setLensNames(lensNameListResponseSchema.parse(lensPayload).lens_names); } catch (caught) { setError(errorText(caught)); } }
   useEffect(() => { void load(); }, []);
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (busy) return; const input = validation.validate(); if (!input) return; setBusy(true); setError(null);
-    try {
-      if (input.new_category) await jsonRequest("/api/categories", "POST", { name: input.new_category, sort_order: categories.length, active: true });
-      if (input.new_lens) await jsonRequest("/api/lens-names", "POST", { name: input.new_lens });
-      await Promise.all([
-        ...input.categories.filter((category) => Object.keys(category).length > 1).map((category) => jsonRequest("/api/categories", "PATCH", category)),
-        ...input.lens_names.filter((lens) => Object.keys(lens).length > 1).map((lens) => jsonRequest("/api/lens-names", "PATCH", lens))
-      ]);
-      setNewCategory(""); setNewLensName(""); validation.reset(); await load(); onDirtyChange(false); notify("Categories and lenses saved");
-    } catch (caught) { validation.acceptServerError(caught); setError(errorText(caught)); } finally { setBusy(false); }
-  }
-
-  function moveCategory(index: number, direction: -1 | 1) {
-    const next = index + direction;
-    if (!categories[next]) return;
-    const reordered = [...categories];
-    const [current] = reordered.splice(index, 1);
-    if (!current) return;
-    reordered.splice(next, 0, current);
-    onDirtyChange(true);
-    setCategories(reordered.map((category, sort_order) => ({ ...category, sort_order })));
-  }
-
-  function moveLensName(index: number, direction: -1 | 1) {
-    const next = index + direction;
-    if (!lensNames[next]) return;
-    const reordered = [...lensNames];
-    const [current] = reordered.splice(index, 1);
-    if (!current) return;
-    reordered.splice(next, 0, current);
-    onDirtyChange(true);
-    setLensNames(reordered.map((lens, sort_order) => ({ ...lens, sort_order })));
-  }
-
-  return <form {...validation.formProps} className="max-w-[720px] space-y-5 pb-24" onSubmit={(event) => void save(event)}>
-    <fieldset disabled={busy} className="space-y-5">
-      <div className="border-y border-rule"><h3 className="py-4 font-medium">Categories</h3>{categories.length === 0 ? <p className="py-5 text-sm text-muted">No categories yet.</p> : categories.map((category, index) => <div className="flex flex-wrap items-center gap-3 border-b border-rule py-3 last:border-b-0" key={category.id}>
-        <Input {...validation.field(`categories.${index}.name`)} label="Category name" maxLength={40} value={category.name} onChange={(event) => { onDirtyChange(true); setCategories((current) => current.map((item) => item.id === category.id ? { ...item, name: event.target.value } : item)); }} />
-        <button className={`min-h-11 border px-3 text-sm ${category.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={category.active} onClick={() => { onDirtyChange(true); setCategories((current) => current.map((item) => item.id === category.id ? { ...item, active: !item.active } : item)); }}>{category.active ? "Active" : "Hidden"}</button>
-        <Button variant="secondary" size="sm" type="button" disabled={index === 0} onClick={() => moveCategory(index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={index === categories.length - 1} onClick={() => moveCategory(index, 1)}>Move down</Button>
-      </div>)}</div>
-      <div className="border-y border-rule"><h3 className="py-4 font-medium">Lens names</h3>{lensNames.length === 0 ? <p className="py-5 text-sm text-muted">No lens names yet.</p> : lensNames.map((lens, index) => <div className="flex flex-wrap items-center gap-3 border-b border-rule py-3 last:border-b-0" key={lens.id}>
-        <Input {...validation.field(`lens_names.${index}.name`)} label="Lens name" maxLength={40} value={lens.name} onChange={(event) => { onDirtyChange(true); setLensNames((current) => current.map((item) => item.id === lens.id ? { ...item, name: event.target.value } : item)); }} />
-        <button className={`min-h-11 border px-3 text-sm ${lens.active ? "bg-fg text-bg" : "border-rule text-muted"}`} type="button" aria-pressed={lens.active} onClick={() => { onDirtyChange(true); setLensNames((current) => current.map((item) => item.id === lens.id ? { ...item, active: !item.active } : item)); }}>{lens.active ? "Active" : "Hidden"}</button>
-        <Button variant="secondary" size="sm" type="button" disabled={index === 0} onClick={() => moveLensName(index, -1)}>Move up</Button><Button variant="secondary" size="sm" type="button" disabled={index === lensNames.length - 1} onClick={() => moveLensName(index, 1)}>Move down</Button>
-      </div>)}</div>
-      <div className="grid gap-4 sm:grid-cols-2"><Input {...validation.field("new_category")} label="New category" maxLength={40} value={newCategory} onChange={(event) => { onDirtyChange(true); setNewCategory(event.target.value); }} placeholder="Frame, lens, service" /><Input {...validation.field("new_lens")} label="New lens name" maxLength={40} value={newLensName} onChange={(event) => { onDirtyChange(true); setNewLensName(event.target.value); }} placeholder="Clear, blue cut" /></div>
-    </fieldset>
-    {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" loading={busy}>Save categories and lenses</Button></div>
-  </form>;
+  return <>{error ? <p className="mb-5 text-sm text-danger" role="alert">{error}</p> : null}<div className="grid gap-10 lg:grid-cols-2"><CatalogList title="Categories" kind="category" items={categories} onReload={load} /><CatalogList title="Lens names" kind="lens" items={lensNames} onReload={load} /></div></>;
 }
 
 function BrandingSection({ notify, onDirtyChange }: { notify: (message: string) => void; onDirtyChange: (dirty: boolean) => void }) {
@@ -324,5 +315,5 @@ export function SettingsWorkspacePage() {
   if (loading) return <Page width="list" className="py-10"><p className="text-sm text-muted">Loading settings…</p></Page>;
   if (error) return <Page width="form" className="py-10"><section className="border border-danger/30 bg-danger/10 p-5"><h1 className="font-semibold">Settings unavailable</h1><p className="mt-2 text-sm text-danger">{error}</p><Button className="mt-5" variant="primary" type="button" onClick={() => void loadShops()}>Try again</Button></section></Page>;
   const title = sections.find((item) => item.id === section)?.label;
-  return <Page width="list" className="py-8 sm:py-10"><h1 className="font-display text-3xl font-bold">Settings</h1>{section === "home" ? <div className="mt-8 divide-y divide-rule border-y border-rule md:hidden">{sections.map((item) => <button className="flex min-h-14 w-full items-center justify-between py-4 text-left" key={item.id} type="button" onClick={() => navigateGuarded(item.path)}><span className="font-medium">{item.label}</span><ChevronRight className="size-4 text-muted" /></button>)}</div> : <><div className="mt-6 hidden overflow-x-auto border-b border-rule md:block"><nav className="flex min-w-max gap-6" aria-label="Settings sections">{sections.map((item) => <button className={`min-h-12 border-b-2 px-1 text-sm font-semibold ${section === item.id ? "border-fg text-fg" : "border-transparent text-muted hover:text-fg"}`} key={item.id} type="button" onClick={() => navigateGuarded(item.path)}>{item.label}</button>)}</nav></div><div className="mt-6 flex items-center gap-2 md:hidden"><Button variant="ghost" size="icon" type="button" aria-label="Back to settings" onClick={() => navigateGuarded("/settings")}><ArrowLeft className="size-5" /></Button><h2 className="font-display text-2xl font-bold">{title}</h2></div><h2 className="mt-8 hidden font-display text-2xl font-bold md:block">{title}</h2><section className="mt-8">{section === "shops" ? <ShopsSection shops={shops} onChange={loadShops} notify={notify} onDirtyChange={setDirty} /> : section === "users" ? <UsersSection shops={shops} notify={notify} /> : section === "categories" ? <CategoriesSection notify={notify} onDirtyChange={setDirty} /> : section === "branding" ? <BrandingSection notify={notify} onDirtyChange={setDirty} /> : <DataAuditSection />}</section></>}{notice ? <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 border border-rule bg-fg px-4 py-3 text-sm text-bg" role="status">{notice}</div> : null}{pendingNavigation ? <DiscardChangesDialog onKeepEditing={() => setPendingNavigation(null)} onDiscard={() => { const path = pendingNavigation; setPendingNavigation(null); setDirty(false); navigate(path); }} /> : null}</Page>;
+  return <Page width="list" className="py-8 sm:py-10"><h1 className="font-display text-3xl font-bold">Settings</h1>{section === "home" ? <div className="mt-8 divide-y divide-rule border-y border-rule md:hidden">{sections.map((item) => <button className="flex min-h-14 w-full items-center justify-between py-4 text-left" key={item.id} type="button" onClick={() => navigateGuarded(item.path)}><span className="font-medium">{item.label}</span><ChevronRight className="size-4 text-muted" /></button>)}</div> : <><div className="mt-6 hidden overflow-x-auto border-b border-rule md:block"><nav className="flex min-w-max gap-6" aria-label="Settings sections">{sections.map((item) => <button className={`min-h-12 border-b-2 px-1 text-sm font-semibold ${section === item.id ? "border-fg text-fg" : "border-transparent text-muted hover:text-fg"}`} key={item.id} type="button" onClick={() => navigateGuarded(item.path)}>{item.label}</button>)}</nav></div><div className="mt-6 flex items-center gap-2 md:hidden"><Button variant="ghost" size="icon" type="button" aria-label="Back to settings" onClick={() => navigateGuarded("/settings")}><ArrowLeft className="size-5" /></Button><h2 className="font-display text-2xl font-bold">{title}</h2></div><h2 className="mt-8 hidden font-display text-2xl font-bold md:block">{title}</h2><section className="mt-8">{section === "shops" ? <ShopsSection shops={shops} onChange={loadShops} notify={notify} onDirtyChange={setDirty} /> : section === "users" ? <UsersSection shops={shops} notify={notify} /> : section === "categories" ? <CategoriesSection /> : section === "branding" ? <BrandingSection notify={notify} onDirtyChange={setDirty} /> : <DataAuditSection />}</section></>}{notice ? <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 border border-rule bg-fg px-4 py-3 text-sm text-bg" role="status">{notice}</div> : null}{pendingNavigation ? <DiscardChangesDialog onKeepEditing={() => setPendingNavigation(null)} onDiscard={() => { const path = pendingNavigation; setPendingNavigation(null); setDirty(false); navigate(path); }} /> : null}</Page>;
 }
