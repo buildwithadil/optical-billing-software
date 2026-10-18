@@ -5,6 +5,7 @@ import {
   categoryListResponseSchema,
   categorySchema,
   customerSchema,
+  deliveryDateSchema,
   lensNameListResponseSchema,
   saleDiscountSchema,
   prescriptionRecordSchema,
@@ -50,6 +51,7 @@ interface SaleDraft {
   prescription_id: string | null;
   prescription: PrescriptionInput | null;
   discount: SaleDiscount;
+  delivery_date: string | null;
   notes: string;
 }
 
@@ -75,7 +77,7 @@ const stepLabels: Array<{ id: WizardStep; label: string }> = [
 ];
 
 function newDraft(shopId: string): SaleDraft {
-  return { id: crypto.randomUUID(), shop_id: shopId, customer: null, items: [], prescription_id: null, prescription: null, discount: { type: "amount", amount_paise: 0 }, notes: "" };
+  return { id: crypto.randomUUID(), shop_id: shopId, customer: null, items: [], prescription_id: null, prescription: null, discount: { type: "amount", amount_paise: 0 }, delivery_date: null, notes: "" };
 }
 
 function restoreSaleDraft(value: unknown): SaleDraft | null {
@@ -85,7 +87,8 @@ function restoreSaleDraft(value: unknown): SaleDraft | null {
   const customer = candidate.customer === null ? null : customerSchema.safeParse(candidate.customer);
   if (customer && !customer.success) return null;
   const discount = saleDiscountSchema.safeParse(candidate.discount);
-  if (!discount.success || typeof candidate.notes !== "string") return null;
+  const deliveryDate = deliveryDateSchema.nullable().safeParse(candidate.delivery_date ?? null);
+  if (!discount.success || !deliveryDate.success || typeof candidate.notes !== "string") return null;
   const prescription = candidate.prescription === null || candidate.prescription === undefined ? null : prescriptionRecordSchema.safeParse(candidate.prescription);
   if (prescription && !prescription.success) return null;
   const items: SaleItemDraft[] = [];
@@ -123,6 +126,7 @@ function restoreSaleDraft(value: unknown): SaleDraft | null {
       l_sph: prescription.data.l_sph ?? Number.NaN, l_cyl: prescription.data.l_cyl ?? Number.NaN, l_add: prescription.data.l_add ?? Number.NaN
     } : null,
     discount: discount.data,
+    delivery_date: deliveryDate.data,
     notes: candidate.notes
   };
 }
@@ -311,7 +315,7 @@ export function SaleWizardPage() {
 
   async function saveSale(firstPayment: PaymentPayload | null = null): Promise<PaymentSubmissionResult> {
     if (saving || !draft || !draft.customer || !selectedShop || !totals || !user) return "rejected";
-    const summary = step === "payment" ? summaryValidationRef.current?.() : { discount: draft.discount, notes: draft.notes };
+    const summary = step === "payment" ? summaryValidationRef.current?.() : { discount: draft.discount, delivery_date: draft.delivery_date, notes: draft.notes };
     if (!summary) return "rejected";
     setLastPayment(firstPayment); setSaving(true); setError(null);
     try {
@@ -322,6 +326,7 @@ export function SaleWizardPage() {
         prescription_id: draft.prescription_id,
         items: draft.items.map((item) => ({ category_id: item.category_id, category_name: item.category_name, lens_name: item.lens_name.trim() || null, qty: item.qty, unit_price_paise: item.unit_price_paise, gst_rate_bp: item.gst_rate_bp })),
         discount: summary.discount,
+        delivery_date: summary.delivery_date,
         notes: summary.notes || null,
         first_payment: firstPayment
       });
@@ -357,7 +362,7 @@ export function SaleWizardPage() {
       {step === "customer" ? <section className="mt-8 border border-rule bg-surface p-6"><h1 className="font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
       {step === "items" ? <ItemsStep categories={categories} lensNames={lensNames} shop={selectedShop} userId={user.id} items={draft.items} onAdd={(item) => updateDraft((current) => ({ ...current, items: [...current.items, item] }))} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => { setError(null); setStep("prescription"); }} onCreateCategory={createCategory} onRenameCategory={renameCategory} onCreateLensName={createLensName} onRenameLensName={renameLensName} /> : null}
       {step === "prescription" ? <section className="mt-8 border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="font-display text-2xl font-bold tracking-tight">Prescription</h1><p className="mt-2 text-sm text-muted">Optional. Add one, or skip this step.</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button><Button variant="ghost" type="button" disabled={prescriptionBusy} onClick={() => { updateDraft((current) => ({ ...current, prescription: null, prescription_id: null })); setError(null); setStep("payment"); }}>Skip</Button></div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
-      {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} validationRef={summaryValidationRef} busy={saving} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={paymentCacheKey("sale", user.id, selectedShop.id, draft.id)} isAdmin={user.role === "admin"} busy={saving} error={error} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}
+      {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} validationRef={summaryValidationRef} busy={saving} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setDeliveryDate={(delivery_date) => updateDraft((current) => ({ ...current, delivery_date }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={paymentCacheKey("sale", user.id, selectedShop.id, draft.id)} isAdmin={user.role === "admin"} busy={saving} error={error} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}
     </div>
     {error && step !== "prescription" ? <div className="fixed bottom-24 left-1/2 z-30 flex w-[calc(100%-2.5rem)] max-w-4xl -translate-x-1/2 items-center justify-between gap-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert"><span>{error}</span>{error === "No connection — your sale is safe on this device" && step !== "payment" ? <Button className="shrink-0" variant="danger" type="button" disabled={saving} onClick={() => void saveSale(lastPayment)}>Retry</Button> : null}</div> : null}
     {step !== "payment" ? <BottomBar label="Total" value={totals ? formatINR(totals.total_paise) : "—"} action={<div className="flex flex-col items-end gap-1">{continueReason ? <span className="text-right text-[11px] text-muted">{continueReason}</span> : null}<div className="flex gap-2"><Button variant="secondary" type="button" disabled={visibleIndex === 0 || saving} onClick={() => setStep(stepLabels[Math.max(0, visibleIndex - 1)].id)}>Back</Button><Button variant="primary" type="button" disabled={saving || Boolean(continueReason)} onClick={next} loading={saving}>Continue</Button></div></div>} /> : null}
@@ -443,20 +448,21 @@ function ItemsStep({ categories, lensNames, shop, userId, items, onAdd, onUpdate
   </section>;
 }
 
-const summaryFormSchema = z.object({ discount: discountFormSchema, notes: saleCreateSchema.shape.notes });
+const summaryFormSchema = z.object({ discount: discountFormSchema, delivery_date: deliveryDateSchema.nullable(), notes: saleCreateSchema.shape.notes });
 type SaleSummaryInput = z.output<typeof summaryFormSchema>;
 
-function PaymentStepSummary({ draft, totals, setDiscount, setNotes, validationRef, busy }: { draft: SaleDraft; totals: ReturnType<typeof calculateSaleTotals>; setDiscount: (discount: SaleDiscount) => void; setNotes: (notes: string) => void; validationRef: RefObject<(() => SaleSummaryInput | null) | null>; busy: boolean }) {
+function PaymentStepSummary({ draft, totals, setDiscount, setDeliveryDate, setNotes, validationRef, busy }: { draft: SaleDraft; totals: ReturnType<typeof calculateSaleTotals>; setDiscount: (discount: SaleDiscount) => void; setDeliveryDate: (deliveryDate: string | null) => void; setNotes: (notes: string) => void; validationRef: RefObject<(() => SaleSummaryInput | null) | null>; busy: boolean }) {
   const [discountText, setDiscountText] = useState(draft.discount.type === "amount" ? paiseToRupees(draft.discount.amount_paise) : String(draft.discount.percent_bp / 100));
   const [noteOpen, setNoteOpen] = useState(Boolean(draft.notes));
   const subtotal = draft.items.reduce((sum, item) => sum + item.qty * item.unit_price_paise, 0);
-  const validation = useSchemaForm(summaryFormSchema, { discount: { type: draft.discount.type, value: discountText, subtotal_paise: subtotal }, notes: draft.notes });
+  const validation = useSchemaForm(summaryFormSchema, { discount: { type: draft.discount.type, value: discountText, subtotal_paise: subtotal }, delivery_date: draft.delivery_date, notes: draft.notes });
   useEffect(() => { validationRef.current = () => { const input = validation.validate(); if (!input) { setNoteOpen(true); requestAnimationFrame(() => focusFirstError(validation.ref.current, validation.allErrors)); } return input; }; return () => { validationRef.current = null; }; });
   function updateDiscountType(type: SaleDiscount["type"]) { setDiscountText("0"); setDiscount(type === "amount" ? { type: "amount", amount_paise: 0 } : { type: "percent", percent_bp: 0 }); }
   function updateDiscountValue(value: string) { setDiscountText(value); const parsed = discountFormSchema.safeParse({ type: draft.discount.type, value, subtotal_paise: subtotal }); if (parsed.success) setDiscount(parsed.data); }
   return <form {...validation.formProps} className="mt-6 space-y-5" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}>
     <div className="divide-y divide-rule border-y border-rule">{totals.lines.map((line) => <div className="flex justify-between gap-4 py-3 text-sm" key={`${line.id ?? "item"}-${line.category_name}`}><span>{line.category_name}{lensNameFromDetails(line.details_json) ? ` · ${lensNameFromDetails(line.details_json)}` : ""} × {line.qty}</span><span className="font-medium">{formatINR(line.line_total_paise)}</span></div>)}</div>
     <fieldset disabled={busy} className="space-y-5"><div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-medium text-fg"><span className="text-[13px] font-medium text-muted">Discount type</span><select name="discount.type" onBlur={validation.field("discount.type").onBlur} className="mt-2 h-11 w-full rounded-none border border-rule bg-surface px-3 text-sm text-fg" value={draft.discount.type} onChange={(event) => updateDiscountType(event.target.value as SaleDiscount["type"])}><option value="amount">Amount</option><option value="percent">Percent</option></select>{validation.errors["discount.type"] ? <span className="text-sm text-danger">{validation.errors["discount.type"]}</span> : null}</label><Input {...validation.field("discount.value")} label={`Discount ${draft.discount.type === "amount" ? "(₹)" : "(%)"}`} controlSize="sm" type="text" inputMode="decimal" maxLength={32} value={discountText} onChange={(event) => updateDiscountValue(event.target.value)} /></div>
+    <Input {...validation.field("delivery_date")} label="Delivery date" controlSize="sm" type="date" value={draft.delivery_date ?? ""} onChange={(event) => setDeliveryDate(event.target.value || null)} />
     <div className="border-y border-rule"><Button className="w-full justify-between px-0" variant="ghost" type="button" onClick={() => setNoteOpen((value) => !value)}>Add note <span aria-hidden="true">{noteOpen ? "−" : "+"}</span></Button>{noteOpen || validation.errors.notes ? <Textarea {...validation.field("notes")} wrapperClassName="pb-4" label="Note" controlSize="sm" maxLength={500} value={draft.notes} onChange={(event) => setNotes(event.target.value)} /> : null}</div></fieldset>
     <div className="flex justify-between gap-4 text-sm"><span className="text-muted">Total</span><span className="font-semibold">{formatINR(totals.total_paise)}</span></div>
   </form>;

@@ -55,6 +55,8 @@ interface SaleRow {
   shop_id: string;
   customer_id: string;
   prescription_id: string | null;
+  delivery_date: string | null;
+  logo_ids: string | null;
   fy: string;
   seq: number;
   invoice_no: string;
@@ -208,6 +210,16 @@ function parseJsonObject(value: string | null): Record<string, unknown> {
   }
 }
 
+function parseLogoIds(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) && parsed.every((item): item is string => typeof item === "string") ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function snapshotShop(shop: ShopSaleRow, billedBy: string) {
   return {
     id: shop.id,
@@ -246,6 +258,8 @@ function responseSale(row: SaleRow, paidPaise: number, fallbackBilledBy: string 
   if (typeof shopSnapshot.billed_by !== "string" || !shopSnapshot.billed_by.trim()) shopSnapshot.billed_by = fallbackBilledBy;
   return {
     ...row,
+    logo_ids: parseLogoIds(row.logo_ids),
+    delivery_date: row.delivery_date,
     gst_applied: row.gst_applied === 1,
     tax_inclusive: row.tax_inclusive === 1,
     ...paymentSummary(row.total_paise, paidPaise, row.status),
@@ -261,6 +275,8 @@ function responseSaleList(row: SaleListRow) {
     customer_id: row.customer_id,
     invoice_no: row.invoice_no,
     status: row.status,
+    delivery_date: row.delivery_date,
+    logo_ids: parseLogoIds(row.logo_ids),
     subtotal_paise: row.subtotal_paise,
     discount_paise: row.discount_paise,
     taxable_paise: row.taxable_paise,
@@ -281,7 +297,7 @@ function responseSaleList(row: SaleListRow) {
 
 async function loadSale(env: Env, id: string): Promise<SaleRow | null> {
   return env.DB.prepare(
-    `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.fy, s.seq, s.invoice_no, s.status,
+    `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
             s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
             s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
             s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
@@ -333,7 +349,7 @@ async function assertShopAccess(env: Env, userId: string, role: string, shopId: 
 async function loadSaleDetail(env: Env, sale: SaleRow) {
   // Read the status, complete ledger sum, and bounded timeline in one snapshot.
   const [summary, items, payments, prescription] = await env.DB.batch([
-    env.DB.prepare(`SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.fy, s.seq, s.invoice_no, s.status,
+    env.DB.prepare(`SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
       s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
       s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
       s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
@@ -386,6 +402,27 @@ async function assertActiveCategories(env: Env, categoryIds: string[]): Promise<
   return new Map(rows.results.map((row) => [row.id, row.name]));
 }
 
+async function assertBrandLogos(env: Env, logoIds: string[]): Promise<void> {
+  if (logoIds.length === 0) return;
+  const rows = await env.DB.prepare(
+    "SELECT id FROM brand_logos WHERE id IN (SELECT value FROM json_each(?)) LIMIT 20"
+  ).bind(JSON.stringify(logoIds)).all<{ id: string }>();
+  if (rows.results.length !== logoIds.length) {
+    throw new BlazeError(422, "One or more brand logos are unavailable", { code: "BRAND_LOGO_NOT_FOUND" });
+  }
+}
+
+async function activeBrandLogoIds(env: Env): Promise<string[]> {
+  const rows = await env.DB.prepare(
+    `SELECT id
+     FROM brand_logos
+     WHERE active = 1
+     ORDER BY sort_order, name COLLATE NOCASE, id
+     LIMIT 20`
+  ).all<{ id: string }>();
+  return rows.results.map((row) => row.id);
+}
+
 const createSale: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
@@ -409,6 +446,8 @@ const createSale: Handler<Env> = async (req, res) => {
   const customer = await req.env.DB.prepare("SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes FROM customers WHERE id = ?").bind(input.customer_id).first<CustomerSaleRow>();
   if (!customer) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
 
+  const logoIds = input.logo_ids ?? await activeBrandLogoIds(req.env);
+  await assertBrandLogos(req.env, logoIds);
   const categoryNames = await assertActiveCategories(req.env, input.items.flatMap((item) => item.category_id ? [item.category_id] : []));
   const gstApplied = Boolean(shop.gstin?.trim());
   if (input.first_payment?.amount_paise && input.first_payment.method === "upi" && !shop.upi_vpa?.trim()) {
@@ -449,7 +488,7 @@ const createSale: Handler<Env> = async (req, res) => {
   }
   const fy = financialYear(new Date());
   const createdAt = new Date().toISOString();
-   const shopSnapshot = JSON.stringify(snapshotShop(shop, actor.name));
+  const shopSnapshot = JSON.stringify(snapshotShop(shop, actor.name));
   const customerSnapshot = JSON.stringify(snapshotCustomer(customer));
   // A zero advance is an unpaid sale, not a zero-valued ledger row.
   const firstPayment = input.first_payment?.amount_paise ? input.first_payment : null;
@@ -462,11 +501,12 @@ const createSale: Handler<Env> = async (req, res) => {
     req.env.DB
       .prepare(
         `INSERT INTO sales
-         (id, shop_id, customer_id, prescription_id, fy, seq, invoice_no, status,
+         (id, shop_id, customer_id, prescription_id, delivery_date, logo_ids, fy, seq, invoice_no, status,
           subtotal_paise, discount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise,
           round_off_paise, total_paise, gst_applied, tax_inclusive, shop_snapshot,
           customer_snapshot, notes, created_by, created_at)
          VALUES (?, ?, ?, ?, ?,
+           ?, ?,
            (SELECT last_seq FROM invoice_counters WHERE shop_id = ? AND fy = ?),
            replace(replace(replace(?, '{PREFIX}', ?), '{FY}', ?), '{SEQ4}', printf('%04d', (SELECT last_seq FROM invoice_counters WHERE shop_id = ? AND fy = ?))),
            'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -476,6 +516,8 @@ const createSale: Handler<Env> = async (req, res) => {
         shop.id,
         customer.id,
         input.prescription_id ?? null,
+        input.delivery_date ?? null,
+        JSON.stringify(logoIds),
         fy,
         shop.id,
         fy,
@@ -512,20 +554,20 @@ const createSale: Handler<Env> = async (req, res) => {
         crypto.randomUUID(),
         input.id,
         index,
-         line.category_id ?? null,
-         line.product_id ?? null,
-         line.category_name,
-         line.category_name,
-         line.details_json ?? null,
+        line.category_id ?? null,
+        line.product_id ?? null,
+        line.category_name,
+        line.category_name,
+        line.details_json ?? null,
         line.qty,
         line.unit_price_paise,
         line.gross_paise,
         line.discount_paise,
-         null,
+        null,
         line.gst_rate_bp,
-         line.taxable_paise,
-         line.tax_paise,
-         line.line_total_paise
+        line.taxable_paise,
+        line.tax_paise,
+        line.line_total_paise
        )),
     ...(firstPayment ? [
       req.env.DB.prepare(
@@ -564,7 +606,7 @@ const createSale: Handler<Env> = async (req, res) => {
       action: "sale.create",
       entity: "sales",
       entityId: input.id,
-       metadata: { total_paise: totals.total_paise, item_count: totals.lines.length, gst_applied: gstApplied, first_payment: Boolean(firstPayment) },
+      metadata: { total_paise: totals.total_paise, item_count: totals.lines.length, gst_applied: gstApplied, first_payment: Boolean(firstPayment), delivery_date: input.delivery_date ?? null, logo_count: logoIds.length },
       at: createdAt
     })
   ];
@@ -608,7 +650,7 @@ const listSales: Handler<Env> = async (req, res) => {
   const amount = limit + 1;
   const rows = await req.env.DB
     .prepare(
-      `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.fy, s.seq, s.invoice_no, s.status,
+      `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
               s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
               s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
               s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,

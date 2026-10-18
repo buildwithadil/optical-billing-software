@@ -14,6 +14,7 @@ import { salesRouter } from "./routes/sales";
 import { reportsRouter } from "./routes/reports";
 import { exportRouter } from "./routes/export";
 import { usersRouter } from "./routes/users";
+import { brandLogosRouter } from "./routes/brand-logos";
 import type { Env } from "./types";
 
 const app = createApp<Env>();
@@ -93,6 +94,7 @@ app.use("/api/audit", auditRouter());
 app.use("/api/settings", settingsRouter());
 app.use("/api/shops", shopsRouter());
 app.use("/api/users", usersRouter());
+app.use("/api/brand-logos", brandLogosRouter());
 app.use("/api/categories", categoriesRouter());
 app.use("/api/lens-names", lensNamesRouter());
 app.use("/api/customers", customersRouter());

@@ -1,149 +1,210 @@
 import type { CSSProperties, ReactNode } from "react";
-import { formatINR } from "../../../shared/money";
-import { paperFormatFromSnapshot } from "../../../shared/paper-format";
-import { formatAxis, formatRxValue } from "../../../shared/rx";
-import { bestContrastText } from "../../../shared/theme";
-import { lensNameForItem, type SaleResponse } from "../lib/sales";
+import { buildInvoiceModel, type InvoiceItemRow, type InvoiceModel, type InvoiceMoney } from "../../../shared/invoiceModel";
+import type { BrandLogo } from "../../../shared/schemas";
+import type { SaleResponse } from "../lib/sales";
 import { Button } from "./ui";
 import { ShareInvoiceButton } from "./ShareInvoiceButton";
 
 interface InvoiceProps {
   sale: SaleResponse;
+  brandLogos: BrandLogo[];
   onBack: () => void;
   onNewSale: () => void;
 }
 
-function displayDate(value: string): string {
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(value));
+interface InvoiceDocumentProps {
+  model: InvoiceModel;
+  brandLogos: BrandLogo[];
+  className?: string;
 }
 
-function displayDateTime(value: string): string {
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
-}
-
-function ItemName({ item }: { item: SaleResponse["items"][number] }) {
-  const secondary = [item.name !== item.category_name ? item.name : null, lensNameForItem(item)].filter(Boolean).join(" · ");
-  return <><strong>{item.category_name}</strong>{secondary ? <span className="invoice-muted block">{secondary}</span> : null}</>;
-}
-
-function addressLine(sale: SaleResponse): string {
-  const shop = sale.shop_snapshot;
-  return [shop.address, shop.city, shop.state, shop.pincode].filter(Boolean).join(", ");
-}
-
-function formatRoundOff(value: number): string {
-  if (value === 0) return formatINR(0);
-  return value < 0 ? `− ${formatINR(Math.abs(value))}` : `+ ${formatINR(value)}`;
-}
-
-function displayPd(prescription: NonNullable<SaleResponse["prescription"]>): string {
-  if (prescription.pd_total !== null) return String(prescription.pd_total);
-  const monocular = [prescription.r_pd, prescription.l_pd].filter((value): value is number => value !== null).join(" / ");
-  return monocular || "—";
+function moneyText(value: InvoiceMoney, withRupee = false): string {
+  return withRupee ? value.text : value.text.replaceAll("₹", "");
 }
 
 function Section({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return <section className={`invoice-section ${className}`}>{title ? <h2 className="invoice-section-title">{title}</h2> : null}{children}</section>;
 }
 
-export function Invoice({ sale, onBack, onNewSale }: InvoiceProps) {
-  const shop = sale.shop_snapshot;
-  const paperFormat = paperFormatFromSnapshot(shop);
-  const gst = sale.gst_applied;
-  const interstate = Boolean(shop.state_code && sale.customer_snapshot.state_code && shop.state_code !== sale.customer_snapshot.state_code);
-  const configuredAccent = shop.invoice_accent?.trim() ?? "";
+function ItemLabel({ item }: { item: InvoiceItemRow }) {
+  return <><strong>{item.category_main_label}</strong>{item.lens_muted_label ? <span className="invoice-muted">{item.lens_muted_label}</span> : null}</>;
+}
+
+function CustomerRow({ model }: { model: InvoiceModel }) {
+  return <Section className="invoice-customer-row">
+    <div className="invoice-customer-main">
+      <span className="invoice-label">Bill to</span>
+      <strong>{model.customer.name}</strong>
+      <span>{model.customer.phone}</span>
+      {model.customer.alt_phone ? <span>{model.customer.alt_phone}</span> : null}
+      {model.customer.email ? <span>{model.customer.email}</span> : null}
+      {model.customer.address ? <span className="invoice-muted invoice-pre-wrap">{model.customer.address}</span> : null}
+      {model.remark ? <p className="invoice-remark"><span className="invoice-label">Remark</span><span className="invoice-pre-wrap">{model.remark}</span></p> : null}
+    </div>
+    <div className="invoice-customer-details">
+      {model.doctor ? <div><span className="invoice-label">Prescribed by</span><span>{model.doctor}</span></div> : null}
+    </div>
+  </Section>;
+}
+
+function ItemsTable({ model }: { model: InvoiceModel }) {
+  return <Section className="invoice-items-section">
+    <table className="invoice-table">
+      <thead>
+        <tr>
+          <th className="invoice-index-cell">#</th>
+          <th className="invoice-item-cell">{model.columns.item}</th>
+          <th className="invoice-number-cell">{model.columns.qty}</th>
+          <th className="invoice-number-cell">{model.columns.rate}</th>
+          {model.columns.tax ? <th className="invoice-number-cell">{model.columns.tax}</th> : null}
+          <th className="invoice-number-cell">{model.columns.amount}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {model.items.map((item, index) => <tr key={`${item.category_main_label}-${index}`}>
+          <td className="invoice-index-cell">{index + 1}</td>
+          <td className="invoice-item-cell"><ItemLabel item={item} /></td>
+          <td className="invoice-number-cell">{item.qty}</td>
+          <td className="invoice-number-cell">{moneyText(item.rate)}</td>
+          {model.columns.tax ? <td className="invoice-number-cell">{item.gst_rate}</td> : null}
+          <td className="invoice-number-cell"><strong>{moneyText(item.amount)}</strong></td>
+        </tr>)}
+      </tbody>
+    </table>
+  </Section>;
+}
+
+function Prescription({ model }: { model: InvoiceModel }) {
+  const prescription = model.prescription;
+  if (!prescription) return null;
+  return <Section title="Prescription" className="invoice-prescription">
+    <div className="invoice-rx-grid">
+      <span></span><strong>SPH</strong><strong>CYL</strong><strong>AXIS</strong><strong>ADD</strong>
+      {prescription.rows.map((row) => <div className="invoice-rx-row" key={row.eye}>
+        <strong>{row.eye}</strong><span>{row.sph ?? "—"}</span><span>{row.cyl ?? "—"}</span><span>{row.axis ?? "—"}</span><span>{row.add ?? "—"}</span>
+      </div>)}
+    </div>
+    {prescription.pd_text ? <p>{prescription.pd_text}{prescription.purpose ? ` · ${prescription.purpose}` : ""}</p> : prescription.purpose ? <p>{prescription.purpose}</p> : null}
+    {prescription.vision ? <p>VA: R {prescription.vision.right ?? "—"} · L {prescription.vision.left ?? "—"}</p> : null}
+    {prescription.notes ? <p className="invoice-pre-wrap">{prescription.notes}</p> : null}
+  </Section>;
+}
+
+function Totals({ model }: { model: InvoiceModel }) {
+  const { totals } = model;
+  const taxableText = totals.gst
+    ? totals.gst.groups.length === 1
+      ? moneyText(totals.gst.groups[0].taxable)
+      : totals.gst.groups.map((group) => `${group.rate_label} ${moneyText(group.taxable)}`).join(" · ")
+    : "";
+  return <div className="invoice-totals">
+    <div><span>Gross</span><span>{moneyText(totals.gross)}</span></div>
+    {totals.discount ? <div><span>Discount</span><span>{moneyText(totals.discount)}</span></div> : null}
+    {totals.gst ? <div className="invoice-gst-breakup"><span>Taxable</span><span>{taxableText || moneyText(totals.gross)}</span></div> : null}
+    {totals.gst?.groups.map((group) => group.cgst && group.sgst ? [
+      <div className="invoice-gst-breakup" key={`${group.rate_bp}-cgst`}><span>{group.rate_label} CGST</span><span>{moneyText(group.cgst)}</span></div>,
+      <div className="invoice-gst-breakup" key={`${group.rate_bp}-sgst`}><span>{group.rate_label} SGST</span><span>{moneyText(group.sgst)}</span></div>
+    ] : <div className="invoice-gst-breakup" key={`${group.rate_bp}-igst`}><span>{group.rate_label} IGST</span><span>{moneyText(group.igst ?? group.tax)}</span></div>)}
+    {totals.round_off ? <div><span>Round-off</span><span>{moneyText(totals.round_off)}</span></div> : null}
+    <div className="invoice-total-row"><strong>Total</strong><strong>{moneyText(totals.total, true)}</strong></div>
+    <div className="invoice-paid-row"><span>{totals.paid_in_full ? "Paid in full" : "Paid"}</span><strong>{moneyText(totals.received)}</strong></div>
+    <div className="invoice-balance"><span>Balance due</span><strong>{moneyText(totals.balance, true)}</strong></div>
+  </div>;
+}
+
+function Payments({ model }: { model: InvoiceModel }) {
+  return <div className="invoice-payments">
+    <h2 className="invoice-section-title">Payments received</h2>
+    {model.payments.lines.length ? <div className="invoice-payment-list">{model.payments.lines.map((payment) => <div className="invoice-payment-row" key={payment.id}><span>{payment.label}</span><strong className={payment.kind === "refund" ? "invoice-negative" : ""}>{moneyText(payment.amount)}</strong></div>)}</div> : <p className="invoice-muted">{model.payments.empty_label}</p>}
+    {model.payments.overflow ? <p className="invoice-overflow">+{model.payments.overflow.count} more</p> : null}
+  </div>;
+}
+
+function InvoiceClosing({ model }: { model: InvoiceModel }) {
+  const terms = model.terms?.split(/\r?\n/u).slice(0, 5).join("\n") ?? null;
+  return <div className="invoice-closing">
+    <div className="invoice-terms-block">{terms ? <><h2 className="invoice-section-title">Terms</h2><p className="invoice-pre-wrap">{terms}</p></> : null}</div>
+    <div className="invoice-totals-column">
+      <Totals model={model} />
+      <Payments model={model} />
+    </div>
+  </div>;
+}
+
+function selectedBrandLogos(model: InvoiceModel, brandLogos: BrandLogo[]): BrandLogo[] {
+  const byId = new Map(brandLogos.map((logo) => [logo.id, logo]));
+  return model.logo_ids.map((id) => byId.get(id)).filter((logo): logo is BrandLogo => Boolean(logo));
+}
+
+function InvoiceDocument({ model, brandLogos, className = "" }: InvoiceDocumentProps) {
+  const logos = selectedBrandLogos(model, brandLogos);
+  return <article className={`invoice-page ${className}`} data-paper-format={model.paper_format}>
+    {model.cancelled_label ? <div className="invoice-watermark" aria-hidden="true">{model.cancelled_label}</div> : null}
+    <header className="invoice-header">
+      <div className="invoice-shop-identity">
+        {model.header.logo_data_url ? <img className="invoice-logo" src={model.header.logo_data_url} alt="" /> : null}
+        <div>
+          <p className="invoice-shop-name">{model.header.shop_name}</p>
+          {model.header.legal_name && model.header.legal_name !== model.header.shop_name ? <p className="invoice-muted">{model.header.legal_name}</p> : null}
+          <p className="invoice-muted">{model.header.address || "—"}</p>
+          {model.header.phone ? <p className="invoice-muted">{model.header.phone}</p> : null}
+          {model.gstin ? <p className="invoice-muted">GSTIN: {model.gstin}</p> : null}
+        </div>
+      </div>
+      <div className="invoice-heading-block">
+        <p className="invoice-title">{model.title}</p>
+        {model.header.note ? <p className="invoice-muted invoice-header-note">{model.header.note}</p> : null}
+        <dl className="invoice-header-meta">
+          <div><dt>Invoice no.</dt><dd>{model.header.invoice_no}</dd></div>
+          <div><dt>Date</dt><dd>{model.header.invoice_date} {model.header.invoice_time}</dd></div>
+          {model.delivery_date ? <div><dt>Delivery</dt><dd>{model.delivery_date}</dd></div> : null}
+        </dl>
+      </div>
+    </header>
+
+    <CustomerRow model={model} />
+    <ItemsTable model={model} />
+    <Prescription model={model} />
+
+    <div className="invoice-last-page">
+      <InvoiceClosing model={model} />
+      {model.paper_format !== "THERMAL80" && logos.length ? <div className="invoice-brand-strip" aria-label="Invoice brand logos">{logos.map((logo) => <img key={logo.id} data-logo-id={logo.id} src={logo.data_url} alt={logo.name} />)}</div> : null}
+      <footer className="invoice-footer">
+         <div><p>Billed by {model.billed_by ?? "Unknown"}</p>{model.footer ? <p className="invoice-pre-wrap">{model.footer}</p> : null}</div>
+        <p className="invoice-thank-you">Thank you</p>
+      </footer>
+    </div>
+  </article>;
+}
+
+export function Invoice({ sale, brandLogos, onBack, onNewSale }: InvoiceProps) {
+  const model = buildInvoiceModel(sale, sale.payments);
+  const pageSize = model.paper_format === "THERMAL80" ? "80mm auto" : model.paper_format === "5X7" ? "5in 7in" : "A4";
+  const pageMargin = model.paper_format === "THERMAL80" ? "4mm" : model.paper_format === "5X7" ? "5mm" : "12mm";
+  const configuredAccent = model.accent?.trim() ?? "";
   const accent = /^#[0-9a-f]{6}$/iu.test(configuredAccent) ? configuredAccent : "rgb(var(--accent))";
-  const accentContrast = /^#[0-9a-f]{6}$/iu.test(configuredAccent)
-    ? bestContrastText(configuredAccent) ?? "rgb(var(--text))"
-    : "rgb(var(--accent-contrast))";
-  const invoiceStyle = {
-    "--invoice-accent": accent,
-    "--invoice-accent-contrast": accentContrast
-  } as CSSProperties;
+  const invoiceStyle = { "--invoice-accent": accent } as CSSProperties;
+  const print = () => window.print();
 
   return <>
-    <style>{`@media print { @page { size: ${paperFormat === "THERMAL80" ? "80mm auto" : paperFormat === "5X7" ? "5in 7in" : "A4"}; margin: ${paperFormat === "THERMAL80" ? "4mm" : paperFormat === "5X7" ? "6mm" : "10mm"}; } }`}</style>
+    <style>{`@media print { @page { size: ${pageSize}; margin: ${pageMargin}; } }`}</style>
     <main className="invoice-screen">
       <div className="invoice-toolbar no-print">
-         <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onBack}>← Back</Button>
-        <div className="invoice-control-group">
-           <Button className="invoice-control invoice-control-primary" variant="primary" size="sm" type="button" onClick={() => window.print()}>Print / Save PDF</Button>
-           <ShareInvoiceButton sale={sale} className="invoice-control invoice-control-secondary" />
-           <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onNewSale}>New sale</Button>
+        <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onBack}>← Back</Button>
+        <div className="invoice-control-group invoice-toolbar-actions">
+          <Button className="invoice-control invoice-control-primary" variant="primary" size="sm" type="button" onClick={print}>Print / Save PDF</Button>
+          <ShareInvoiceButton sale={sale} brandLogos={brandLogos} className="invoice-control invoice-control-secondary" />
+          <Button className="invoice-control invoice-control-secondary" variant="secondary" size="sm" type="button" onClick={onNewSale}>New sale</Button>
         </div>
       </div>
 
-      <section className="invoice-phone-preview no-print" aria-label="Invoice phone preview">
-       <p className="text-sm text-muted">{shop.name}</p>
-         <h1 className="mt-1 font-display text-2xl font-bold">{sale.invoice_no}</h1>
-         <p className="mt-2 text-sm text-muted">Billed by: {sale.shop_snapshot.billed_by ?? "Unknown"}</p>
-         <div className="mt-5 divide-y divide-rule border-y border-rule">{sale.items.map((item) => <div className="flex justify-between gap-4 py-4" key={item.id}><span><ItemName item={item} /><span className="mt-1 block text-sm text-muted">{item.qty} × {formatINR(item.unit_price_paise)}</span></span><strong>{formatINR(item.line_total_paise)}</strong></div>)}</div>
-        <div className="mt-5 space-y-2 border-b border-rule pb-5 text-sm"><div className="flex justify-between"><span className="text-muted">Subtotal</span><span>{formatINR(sale.subtotal_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Discount</span><span>− {formatINR(sale.discount_paise)}</span></div><div className="flex justify-between text-lg font-bold"><span>Total</span><span>{formatINR(sale.total_paise)}</span></div><div className="flex justify-between"><span className="text-muted">Balance due</span><span>{formatINR(sale.balance_paise)}</span></div></div>
-        <div className="mt-5 flex gap-2"><Button variant="primary" type="button" onClick={() => window.print()}>Print / Save PDF</Button><Button variant="secondary" type="button" onClick={onNewSale}>New sale</Button></div>
-      </section>
-
-      <article className="invoice-page" data-paper-format={paperFormat} style={invoiceStyle}>
-        {sale.status === "cancelled" ? <div className="invoice-watermark" aria-hidden="true">CANCELLED</div> : null}
-        <header className="invoice-header">
-          <div className="invoice-shop-identity">
-            {shop.logo_data_url ? <img className="invoice-logo" src={shop.logo_data_url} alt="" /> : null}
-            <div>
-              <p className="invoice-shop-name">{shop.name}</p>
-              {shop.legal_name && shop.legal_name !== shop.name ? <p className="invoice-muted">{shop.legal_name}</p> : null}
-              <p className="invoice-muted">{addressLine(sale) || "—"}</p>
-              {shop.phone ? <p className="invoice-muted">{shop.phone}</p> : null}
-              {shop.email ? <p className="invoice-muted">{shop.email}</p> : null}
-            </div>
-          </div>
-          <div className="invoice-heading-block">
-            <p className="invoice-title">{gst ? "Tax Invoice" : "Invoice"}</p>
-            {gst ? <p className="invoice-gstin">GSTIN: {shop.gstin}</p> : null}
-             {shop.invoice_header ? <p className="invoice-muted invoice-header-note">{shop.invoice_header}</p> : null}
-             <p className="invoice-muted">Billed by: {shop.billed_by ?? "Unknown"}</p>
-          </div>
-        </header>
-
-        <div className="invoice-meta">
-          <div><span className="invoice-label">Invoice no.</span><strong>{sale.invoice_no}</strong></div>
-          <div><span className="invoice-label">Date</span><strong>{displayDate(sale.created_at)}</strong></div>
+      <section className="invoice-phone-preview" aria-label="Invoice preview" style={invoiceStyle}>
+        <InvoiceDocument model={model} brandLogos={brandLogos} />
+        <div className="invoice-phone-actions no-print">
+          <Button className="invoice-phone-action" variant="secondary" type="button" onClick={print}>Print</Button>
+          <ShareInvoiceButton sale={sale} brandLogos={brandLogos} className="invoice-phone-action invoice-phone-share" />
         </div>
-
-        <Section className="invoice-customer-block">
-          <div><span className="invoice-label">Bill to</span><strong>{sale.customer_snapshot.name}</strong><span>{sale.customer_snapshot.phone}</span></div>
-          {sale.customer_snapshot.address ? <div className="invoice-customer-address">{sale.customer_snapshot.address}</div> : null}
-        </Section>
-
-        <Section>
-          <table className="invoice-table">
-             <thead><tr><th className="invoice-item-cell">Item</th><th className="invoice-number-cell">Qty</th><th className="invoice-number-cell">Rate</th>{gst ? <th className="invoice-number-cell">Tax</th> : null}<th className="invoice-number-cell">Amount</th></tr></thead>
-             <tbody>{sale.items.map((item) => <tr key={item.id}><td className="invoice-item-cell"><ItemName item={item} /></td><td className="invoice-number-cell">{item.qty}</td><td className="invoice-number-cell">{formatINR(item.unit_price_paise)}</td>{gst ? <td className="invoice-number-cell">{formatINR(item.tax_paise)}</td> : null}<td className="invoice-number-cell"><strong>{formatINR(item.line_total_paise)}</strong></td></tr>)}</tbody>
-          </table>
-        </Section>
-
-        <Section className="invoice-totals-section">
-          <div className="invoice-totals">
-            <div><span>Subtotal</span><span>{formatINR(sale.subtotal_paise)}</span></div>
-            <div><span>Discount</span><span>− {formatINR(sale.discount_paise)}</span></div>
-            {gst ? <div><span>Taxable value</span><span>{formatINR(sale.taxable_paise)}</span></div> : null}
-            {gst ? interstate ? <div className="invoice-tax-breakup"><span>IGST</span><span>{formatINR(sale.igst_paise)}</span></div> : <><div className="invoice-tax-breakup"><span>CGST</span><span>{formatINR(sale.cgst_paise)}</span></div><div className="invoice-tax-breakup"><span>SGST</span><span>{formatINR(sale.sgst_paise)}</span></div></> : null}
-            <div><span>Round-off</span><span>{formatRoundOff(sale.round_off_paise)}</span></div>
-            <div className="invoice-total-row"><strong>Total</strong><strong>{formatINR(sale.total_paise)}</strong></div>
-          </div>
-        </Section>
-
-        <Section title="Payments received">
-          {sale.payments.length === 0 ? <p className="invoice-muted">No payments recorded.</p> : <div className="invoice-payment-list">{sale.payments.map((payment) => <div className="invoice-payment-row" key={payment.id}><span>{displayDateTime(payment.received_at)} · {payment.kind} · {payment.method.toUpperCase()}{payment.upi_ref ? ` · UTR ${payment.upi_ref}` : ""}</span><strong className={payment.kind === "refund" ? "invoice-negative" : ""}>{payment.kind === "refund" ? "− " : ""}{formatINR(payment.amount_paise)}</strong></div>)}</div>}
-          <div className="invoice-balance"><div><span>Paid</span><strong>{formatINR(sale.paid_paise)}</strong></div><div><span>Balance due</span><strong>{formatINR(sale.balance_paise)}</strong></div><div><span>Status</span><strong>{sale.payment_status}</strong></div></div>
-        </Section>
-
-        {sale.prescription ? <Section title="Prescription" className="invoice-prescription"><div className="invoice-rx-grid"><span></span><strong>SPH</strong><strong>CYL</strong><strong>AXIS</strong><strong>ADD</strong><strong>R</strong><span>{formatRxValue(sale.prescription.r_sph)}</span><span>{formatRxValue(sale.prescription.r_cyl)}</span><span>{formatAxis(sale.prescription.r_axis)}</span><span>{formatRxValue(sale.prescription.r_add)}</span><strong>L</strong><span>{formatRxValue(sale.prescription.l_sph)}</span><span>{formatRxValue(sale.prescription.l_cyl)}</span><span>{formatAxis(sale.prescription.l_axis)}</span><span>{formatRxValue(sale.prescription.l_add)}</span></div><p className="invoice-muted">PD: {displayPd(sale.prescription)} mm{sale.prescription.purpose ? ` · ${sale.prescription.purpose}` : ""}</p></Section> : null}
-
-        <footer className="invoice-footer">
-          {shop.invoice_terms ? <p className="invoice-terms">{shop.invoice_terms}</p> : null}
-          {shop.invoice_footer ? <p>{shop.invoice_footer}</p> : null}
-          <p className="invoice-thank-you">Thank you</p>
-        </footer>
-      </article>
+      </section>
     </main>
   </>;
 }

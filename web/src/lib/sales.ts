@@ -1,4 +1,5 @@
 import type { PaperFormat } from "../../../shared/paper-format";
+import { BRAND_LOGO_CACHE_PREFIX } from "./brand-logos";
 
 export interface ShopSnapshot {
   id: string;
@@ -117,6 +118,9 @@ export interface SaleResponse {
   shop_id: string;
   customer_id: string;
   prescription_id: string | null;
+  /** Optional for sale payloads cached before invoice-v2. */
+  delivery_date?: string | null;
+  logo_ids?: string[];
   fy: string;
   seq: number;
   invoice_no: string;
@@ -206,7 +210,7 @@ export function deleteCachedSale(userId: string, id: string): void {
 
 export function clearPrivateCaches(): void {
   try {
-    const prefixes = [SALE_CACHE_PREFIX, DRAFT_CACHE_PREFIX, PAYMENT_CACHE_PREFIX, "optical-pos-gst-rate-v2:", "optical-pos-active-shop:", ...LEGACY_PRIVATE_CACHE_PREFIXES];
+    const prefixes = [SALE_CACHE_PREFIX, DRAFT_CACHE_PREFIX, PAYMENT_CACHE_PREFIX, "optical-pos-gst-rate-v2:", "optical-pos-active-shop:", BRAND_LOGO_CACHE_PREFIX, ...LEGACY_PRIVATE_CACHE_PREFIXES];
     for (const key of Object.keys(window.localStorage)) {
       if (prefixes.some((prefix) => key.startsWith(prefix))) window.localStorage.removeItem(key);
     }

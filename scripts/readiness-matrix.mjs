@@ -1,5 +1,5 @@
 // Called from readiness-api.mjs with isolated synthetic fixtures.
-export async function permissionMatrix({ clients, gst, plain, user, customer, sale, category, lens }) {
+export async function permissionMatrix({ clients, gst, plain, user, customer, sale, category, lens, brandLogo }) {
   const rows = [];
   const routes = [
     ["GET", "/api/health", undefined, [200, 200, 200]],
@@ -19,6 +19,9 @@ export async function permissionMatrix({ clients, gst, plain, user, customer, sa
     ["POST", "/api/shops", {}, [401, 403, 422]],
     ["PATCH", "/api/shops", { id: gst.id, name: gst.name }, [401, 403, 200]],
     ["DELETE", `/api/shops/${plain.id}`, undefined, [401, 403, 409]],
+    ["GET", "/api/brand-logos", undefined, [401, 200, 200]],
+    ["POST", "/api/brand-logos", {}, [401, 403, 422]],
+    ["PATCH", "/api/brand-logos", brandLogo ? { id: brandLogo.id, name: brandLogo.name } : {}, [401, 403, 200]],
     ["GET", "/api/users", undefined, [401, 403, 200]],
     ["POST", "/api/users", {}, [401, 403, 422]],
     ["PATCH", "/api/users", { id: user.id, name: user.name }, [401, 403, 200]],

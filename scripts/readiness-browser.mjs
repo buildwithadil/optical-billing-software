@@ -48,9 +48,21 @@ async function inspectPdf(bytes, sale, { onePage = false } = {}) {
     try {
       if (onePage) assert.equal(pdf.numPages, 1, "Typical two-item Lens/Frame/Rx/advance bill must print on one 5×7 page");
       // PDF text runs can split a number/name at a font or layout boundary.
-      const compact = (value) => value.replace(/\s+/gu, "").toLocaleLowerCase("en-IN");
-      for (const term of ["Tax Invoice", sale.invoice_no, fixture.gst.name, fixture.customer.name, fixture.lens.name, "Lens", "Frame", "Qty", "Tax", "Prescription", "SPH", "CYL", "AXIS", "ADD", "Payments received", "UPI", "50.00", "Total", "Balance due", total, "₹", "Thank you"]) assert.ok(compact(content).includes(compact(term)), `PDF missing ${term}`);
-      assert.equal(/\bHSN\b/u.test(content), false);
+      // Chromium's PDF text map exposes tabular Inter digits as private-use glyphs
+      // with this print stylesheet; normalize that encoding before text assertions.
+      const pdfText = (value) => value
+        .replace(/[\uE071-\uE07A]/gu, (character) => String(character.codePointAt(0) - 0xE071))
+        .replaceAll("\uEE55", "-");
+      const compact = (value) => pdfText(value).replace(/\s+/gu, "").toLocaleLowerCase("en-IN");
+      const commonTerms = ["Invoice", sale.invoice_no, fixture.customer.name, ...sale.items.flatMap((item) => [item.category_name, item.lens_name ?? ""]), "Qty", "Total", "Balance due", total, "₹", "Thank you"];
+      for (const term of commonTerms.filter(Boolean)) assert.ok(compact(content).includes(compact(term)), `PDF missing ${term}`);
+      if (sale.gst_applied) {
+        for (const term of ["Tax Invoice", fixture.gst.name, "Tax", "Prescription", "SPH", "CYL", "AXIS", "ADD", "Payments received", "UPI"]) assert.ok(compact(content).includes(compact(term)), `GST PDF missing ${term}`);
+        assert.ok(compact(content).includes("gst"), "GST invoice must contain GST wording");
+      } else {
+        assert.doesNotMatch(compact(content), /(?:gst|hsn|taxinvoice|taxable|cgst|sgst|igst)/u, "Non-GST invoice must omit GST wording");
+      }
+      assert.equal(compact(content).includes("hsn"), false);
       evidence.invoiceTextAndRupee = true;
     } catch (error) { error.evidence = { ...evidence, extractedTextPreview: content.slice(0, 500) }; throw error; }
     return evidence;
@@ -110,7 +122,7 @@ for (const width of [360, 768, 1280]) {
     assert.equal(await dialog.getByLabel("HSN", { exact: true }).count(), 0);
     await dialog.getByRole("combobox", { name: "Category", exact: true }).fill("Lens");
     await dialog.getByRole("option", { name: "Lens", exact: true }).click();
-    await dialog.getByRole("combobox", { name: "Lens name (optional)", exact: true }).fill(fixture.lens.name);
+    await dialog.getByRole("combobox", { name: "Lens name", exact: true }).fill(fixture.lens.name);
     await dialog.getByRole("option", { name: fixture.lens.name, exact: true }).click();
     await dialog.locator("label").filter({ hasText: "Price" }).locator("input").fill("118");
     await dialog.locator("label").filter({ hasText: "GST" }).locator("input").fill("18");
@@ -139,13 +151,25 @@ for (const width of [360, 768, 1280]) {
       assert.equal(upi.searchParams.get("am"), "50.00"); assert.equal(upi.searchParams.get("pn"), "Readiness Payee"); assert.equal(upi.searchParams.get("pa"), fixture.gst.upi_vpa);
     } else results.push({ name: `${width}: QR payload decoding`, result: "NOT TESTED" });
     await overflow(page, `${width}: payment overflow`);
+    await page.getByLabel("Delivery date", { exact: true }).fill(fixture.deliveryDate);
     const saved = page.waitForResponse((response) => response.url().endsWith("/api/sales") && response.request().method() === "POST");
+    const saleRequest = page.waitForRequest((request) => request.url().endsWith("/api/sales") && request.method() === "POST");
     void saved.catch(() => undefined);
+    void saleRequest.catch(() => undefined);
     await click(page, "Payment received"); const response = await saved; assert.equal(response.status(), 201);
+    const request = await saleRequest; assert.equal(request.postDataJSON().delivery_date, fixture.deliveryDate);
     const sale = await response.json(); await page.waitForURL(/\/invoice\//);
     assert.equal(sale.items.length, 2);
     assert.deepEqual(sale.items.map((item) => item.category_name), ["Lens", "Frame"]);
     assert.equal(sale.total_paise, 21800);
+    assert.equal(sale.delivery_date, fixture.deliveryDate);
+    assert.ok(sale.logo_ids.length > 0, "Fresh readiness sale must snapshot active brand logos");
+    await record(`${width}: selected brand logo strip`, async () => {
+      const strip = page.locator(".invoice-brand-strip");
+      await strip.waitFor({ state: "visible" });
+      assert.equal(await strip.locator("img").count(), sale.logo_ids.length);
+      assert.deepEqual(await strip.locator("img").evaluateAll((images) => images.map((image) => image.getAttribute("data-logo-id"))), sale.logo_ids);
+    });
     await page.emulateMedia({ media: "print" });
     await page.locator(".invoice-page").waitFor({ state: "visible" });
     const invoice = await page.locator(".invoice-page").innerText();
@@ -158,7 +182,7 @@ for (const width of [360, 768, 1280]) {
       const viewport = page.viewportSize();
       let layout;
       try {
-        // Measure at @page's 115 × 165.8 mm content area, independently of the screen viewport.
+        // Measure at @page's 117 × 167.8 mm content area (5 mm margins), independently of the screen viewport.
         await page.setViewportSize({ width: 435, height: 627 });
         await page.evaluate(async () => { document.body.getBoundingClientRect(); await document.fonts.ready; });
         layout = await page.locator(".invoice-page").evaluate((article) => {
@@ -168,12 +192,12 @@ for (const width of [360, 768, 1280]) {
           };
           return { article: box(article), screen: box(article.parentElement), headings: [...article.querySelectorAll(".invoice-shop-name,.invoice-title,.invoice-total-row")].map(box), rows: article.querySelectorAll("tbody tr").length, sections: [...article.children].map((element) => ({ class: element.className, ...box(element) })) };
         });
-        assert.ok(layout.article.width <= 115 / 25.4 * 96 + 0.5, "Print content exceeds 115 mm width");
-        assert.ok(layout.article.height <= 165.8 / 25.4 * 96, "Print content exceeds 165.8 mm height");
+        assert.ok(layout.article.width <= 117 / 25.4 * 96 + 0.5, "Print content exceeds 117 mm width");
+        assert.ok(layout.article.height <= 167.8 / 25.4 * 96, "Print content exceeds 167.8 mm height");
         assert.equal(layout.article.minHeight, "0px");
         assert.equal(layout.screen.minHeight, "0px");
-        assert.equal(layout.article.fontSize, "10.6667px", "Readable 8 pt print body required");
-        assert.ok(layout.headings.every((heading) => heading.font.startsWith("Inter")), "5×7 print headings must use Inter");
+        assert.equal(layout.article.fontSize, "11.3333px", "Readable 8.5 pt print body required");
+        assert.ok(layout.headings.every((heading) => heading.font.startsWith("Satoshi")), "Shop name and totals must use Satoshi");
         assert.equal(layout.rows, 2);
         assert.ok(layout.sections.every((section) => section.height > 0), "All invoice sections must remain visible");
       } finally { await page.setViewportSize(viewport); }
@@ -243,7 +267,9 @@ for (const width of [360, 768, 1280]) {
     await page.locator(".invoice-page").waitFor({ state: "visible" });
     const text = await page.locator(".invoice-page").innerText(); assert.ok(text.includes(fixture.plainSale.invoice_no));
     assert.equal(/GST|HSN|Tax Invoice/i.test(text), false);
-    await page.emulateMedia({ media: "screen" });
+    try {
+      return await inspectPdf(await page.pdf({ preferCSSPageSize: true, printBackground: true, displayHeaderFooter: false }), fixture.plainSale, { onePage: true });
+    } finally { await page.emulateMedia({ media: "screen" }); }
   });
   await record(`${width}: settings navigation`, async () => {
     await page.goto(`${base}/settings`);

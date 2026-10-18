@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { BrandLogo } from "../../../shared/schemas";
 import type { SaleResponse } from "../lib/sales";
 import { shareInvoice } from "../lib/share-invoice";
 import { Button, Toast } from "./ui";
 
-export function ShareInvoiceButton({ sale, className = "" }: { sale: SaleResponse; className?: string }) {
+export function ShareInvoiceButton({ sale, brandLogos = [], className = "" }: { sale: SaleResponse; brandLogos?: readonly BrandLogo[]; className?: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const pending = useRef(false);
@@ -20,7 +21,7 @@ export function ShareInvoiceButton({ sale, className = "" }: { sale: SaleRespons
     setBusy(true);
     setMessage(null);
     try {
-      const result = await shareInvoice(sale);
+      const result = await shareInvoice(sale, brandLogos);
       if (result === "saved") setMessage("PDF saved.");
     } catch {
       setMessage("Unable to share invoice. Please try again.");

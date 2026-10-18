@@ -15,7 +15,7 @@ CREATE TABLE shops (
   state            TEXT,
   state_code       TEXT,                          -- GST state code, e.g. '27'
   pincode          TEXT,
-  phone            TEXT,
+  phone            TEXT,                            -- one or two normalized mobile/STD-coded landline numbers, comma-separated
   email            TEXT,
   gstin            TEXT,                          -- EMPTY/NULL = GST not applied, never shown on bill
   tax_inclusive    INTEGER NOT NULL DEFAULT 1,    -- 1 = prices include GST (only used when gstin is set)
@@ -78,6 +78,18 @@ CREATE TABLE settings (
   updated_at  TEXT NOT NULL,
   updated_by  TEXT REFERENCES users(id)
 );
+
+-- Append-only reusable invoice brand logos. Data is immutable; admins may update
+-- name, active state, and ordering, but never replace the image or delete a row.
+CREATE TABLE brand_logos (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  data_url   TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  active     INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_brand_logos_active_order ON brand_logos(active, sort_order, name COLLATE NOCASE, id);
 
 -- ───────── Categories (names only; products table is retained but unused) ─────────
 CREATE TABLE categories (
@@ -188,6 +200,8 @@ CREATE TABLE sales (
   shop_id            TEXT NOT NULL REFERENCES shops(id),
   customer_id        TEXT NOT NULL REFERENCES customers(id),
   prescription_id    TEXT REFERENCES prescriptions(id),
+  delivery_date      TEXT,                          -- optional YYYY-MM-DD promised/collection date
+  logo_ids           TEXT NOT NULL DEFAULT '[]',    -- JSON array snapshot of selected brand logo IDs
   fy                 TEXT NOT NULL,
   seq                INTEGER NOT NULL,
   invoice_no         TEXT NOT NULL,

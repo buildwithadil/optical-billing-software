@@ -30,6 +30,31 @@ const optionalField = <S extends z.ZodType>(schema: S) => z.union([
   schema, z.string().trim().length(0).transform(() => null)
 ]).nullable().optional();
 export const optionalPhoneSchema = optionalField(phoneSchema);
+/** Shops may print one or two mobile or STD-coded landline numbers; customers stay mobile-only. */
+export const shopPhoneSchema = z.string().trim().max(81).transform((value, ctx) => {
+  const parts = value.split(/[,/]/u).map((part) => part.trim());
+  if (parts.length > 2) {
+    ctx.addIssue({ code: "custom", message: "Enter one or two phone numbers" });
+    return z.NEVER;
+  }
+
+  const normalized: string[] = [];
+  for (const part of parts) {
+    const compact = part.replace(/[ -]/gu, "");
+    const mobile = phoneSchema.safeParse(part);
+    if (mobile.success) {
+      normalized.push(mobile.data);
+      continue;
+    }
+    if (!/^0\d{7,11}$/u.test(compact)) {
+      ctx.addIssue({ code: "custom", message: "Enter a 10-digit mobile or an 8–12 digit STD-coded landline" });
+      return z.NEVER;
+    }
+    normalized.push(compact);
+  }
+  return normalized.join(",");
+});
+export const optionalShopPhoneSchema = optionalField(shopPhoneSchema);
 export const emailSchema = z.string().trim().max(120).email("Enter a valid email address");
 export const optionalEmailSchema = optionalField(emailSchema);
 export const gstinSchema = z.string().trim().toUpperCase()
@@ -56,6 +81,7 @@ export function todayDateIST(): string {
 
 export const dateSchema = z.string().refine(isRealDate, "Enter a real date in YYYY-MM-DD format");
 export const nonFutureDateSchema = dateSchema.refine((value) => value <= todayDateIST(), "Date cannot be in the future");
+export const deliveryDateSchema = dateSchema.refine((value) => value >= todayDateIST(), "Delivery date cannot be before today");
 export const dobSchema = nonFutureDateSchema;
 // Sales historically accept either calendar days (IST) or ISO timestamps.
 export const dateFilterSchema = z.union([
@@ -213,11 +239,38 @@ export const invoiceAccentSchema = hexColorSchema.refine(hasAccessibleAccent, {
 });
 
 export const MAX_LOGO_DATA_URL_LENGTH = 150 * 1024;
+export const MAX_BRAND_LOGO_DATA_URL_LENGTH = 40 * 1024;
 export const imageDataUrlSchema = z
   .string()
   .max(MAX_LOGO_DATA_URL_LENGTH, "Logo data URL must be 150 KB or smaller")
   .regex(/^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/]+={0,2}$/iu, "Use a PNG, JPEG, or WebP base64 data URL")
   .refine((value) => value.slice(value.indexOf(",") + 1).length % 4 === 0, "Use valid base64 image data");
+
+export const brandLogoNameSchema = catalogNameSchema;
+export const brandLogoDataUrlSchema = imageDataUrlSchema.max(MAX_BRAND_LOGO_DATA_URL_LENGTH, "Brand logo data URL must be 40 KB or smaller");
+export const brandLogoInputSchema = z.object({
+  name: brandLogoNameSchema,
+  data_url: brandLogoDataUrlSchema,
+  sort_order: z.number().int().min(-100000).max(100000).default(0),
+  active: z.boolean().default(true)
+}).strict();
+export const brandLogoPatchSchema = z.object({
+  id: z.string().uuid(),
+  name: brandLogoNameSchema.optional(),
+  active: z.boolean().optional(),
+  sort_order: z.number().int().min(-100000).max(100000).optional()
+}).strict().refine((input) => input.name !== undefined || input.active !== undefined || input.sort_order !== undefined, {
+  message: "Provide name, active, or sort_order to update"
+});
+export const brandLogoSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  data_url: z.string(),
+  sort_order: z.number().int(),
+  active: z.boolean(),
+  created_at: z.string()
+});
+export const brandLogoListResponseSchema = z.object({ brand_logos: z.array(brandLogoSchema) });
 
 export const themeAccentSchema = hexColorSchema
   .refine((accent) => !isDangerHue(accent), "Red is reserved for warnings. Pick another color.")
@@ -280,7 +333,7 @@ export const shopInputSchema = z.object({
   state: optionalField(textSchema),
   state_code: optionalField(stateCodeSchema),
   pincode: optionalField(pincodeSchema),
-  phone: optionalPhoneSchema,
+  phone: optionalShopPhoneSchema,
   email: optionalEmailSchema,
   gstin: optionalField(gstinSchema),
   tax_inclusive: z.boolean().default(true),
@@ -484,6 +537,7 @@ export const customerDetailSchema = z.object({
     paid_paise: z.number().int(),
     balance_paise: z.number().int(),
     payment_status: z.enum(["Paid", "Due", "Cancelled"]),
+    delivery_date: z.string().nullable(),
     created_at: z.string()
   })),
   prescriptions: z.array(prescriptionResponseSchema),
@@ -521,6 +575,10 @@ export const saleCreateSchema = z.object({
   shop_id: z.string().uuid(),
   customer_id: z.string().uuid(),
   prescription_id: z.string().uuid().nullable().optional(),
+  delivery_date: deliveryDateSchema.nullable().optional(),
+  logo_ids: z.array(z.string().uuid()).max(20).superRefine((ids, ctx) => {
+    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", message: "Choose each brand logo only once" });
+  }).optional(),
   items: z.array(saleItemInputSchema).min(1).max(MAX_SALE_ITEMS),
   discount: saleDiscountSchema,
   first_payment: z.object({
@@ -612,6 +670,8 @@ export const saleSummarySchema = z.object({
   customer_id: z.string().uuid(),
   invoice_no: z.string(),
   status: z.enum(["active", "cancelled"]),
+  delivery_date: z.string().nullable(),
+  logo_ids: z.array(z.string().uuid()),
   subtotal_paise: z.number().int(),
   discount_paise: z.number().int(),
   taxable_paise: z.number().int(),
@@ -637,6 +697,9 @@ export const lensNameListResponseSchema = z.object({ lens_names: z.array(z.objec
 })) });
 
 export type AdminUser = z.infer<typeof adminUserSchema>;
+export type BrandLogo = z.infer<typeof brandLogoSchema>;
+export type BrandLogoInput = z.infer<typeof brandLogoInputSchema>;
+export type BrandLogoPatch = z.infer<typeof brandLogoPatchSchema>;
 export const auditEntrySchema = z.object({
   id: z.string().uuid(),
   user_id: z.string().uuid().nullable(),
