@@ -11,6 +11,7 @@ export interface ShopSnapshot {
   state_code: string | null;
   pincode: string | null;
   phone: string | null;
+  phone2?: string | null;
   email: string | null;
   gstin: string | null;
   tax_inclusive: boolean;
