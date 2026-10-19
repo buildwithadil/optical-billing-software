@@ -1,4 +1,4 @@
--- Local development seed only. Do not run this against a remote database.
+-- LOCAL DEVELOPMENT ONLY - never run against a remote database
 -- Test shopkeeper credentials: shopkeeper / Shopkeeper123!
 
 INSERT OR IGNORE INTO users (

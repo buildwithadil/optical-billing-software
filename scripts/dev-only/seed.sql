@@ -1,4 +1,4 @@
--- Local development seed only. Do not run this against a remote database.
+-- LOCAL DEVELOPMENT ONLY - never run against a remote database
 
 INSERT OR IGNORE INTO shops (
   id,

@@ -9,6 +9,7 @@ import { requireAuth, requireRole } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
 import { getAuthenticatedUser } from "../lib/session";
 import { parseJson, parseQuery } from "../lib/http";
+import { customerTokenIdsQuery } from "../lib/customer-search";
 import type { Env } from "../types";
 import { salesSearchMode } from "./sales-search";
 import { resolveShopLogo } from "../lib/shop-logo-assets";
@@ -192,12 +193,9 @@ function escapeLike(value: string): string {
 }
 
 async function matchingCustomerIds(env: Env, query: string, includePhone: boolean): Promise<string[]> {
-  const search = `%${escapeLike(query)}%`;
-  const sql = includePhone
-    ? "SELECT id FROM customers WHERE name LIKE ? COLLATE NOCASE ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' LIMIT 5000"
-    : "SELECT id FROM customers WHERE name LIKE ? COLLATE NOCASE ESCAPE '\\' LIMIT 5000";
-  const bindings = includePhone ? [search, search] : [search];
-  const rows = await env.DB.prepare(sql).bind(...bindings).all<{ id: string }>();
+  const queryPlan = customerTokenIdsQuery(query, includePhone);
+  if (!queryPlan.valid) return [];
+  const rows = await env.DB.prepare(`${queryPlan.sql} LIMIT 5000`).bind(...queryPlan.bindings).all<{ id: string }>();
   return rows.results.map((row) => row.id);
 }
 
@@ -677,6 +675,7 @@ const listSales: Handler<Env> = async (req, res) => {
   const amount = limit + 1;
   const clauses: string[] = [];
   const bindings: unknown[] = [];
+  let usesCustomerSearch = false;
   if (shopId) {
     clauses.push("s.shop_id = ?");
     bindings.push(shopId);
@@ -706,11 +705,12 @@ const listSales: Handler<Env> = async (req, res) => {
     if (customerIds.length) {
       searchParts.push("s.customer_id IN (SELECT value FROM json_each(?))");
       searchBindings.push(JSON.stringify(customerIds));
+      usesCustomerSearch = true;
     }
     clauses.push(`(${searchParts.join(" OR ")})`);
     bindings.push(...searchBindings);
   } else if (searchMode === "text") {
-    const customerIds = await matchingCustomerIds(req.env, searchTerm, false);
+    const customerIds = await matchingCustomerIds(req.env, searchTerm, searchScope === "name_phone_invoice");
     const searchParts: string[] = [];
     const searchBindings: unknown[] = [];
     if (/[A-Za-z/]/u.test(searchTerm)) {
@@ -720,6 +720,7 @@ const listSales: Handler<Env> = async (req, res) => {
     if (customerIds.length) {
       searchParts.push("s.customer_id IN (SELECT value FROM json_each(?))");
       searchBindings.push(JSON.stringify(customerIds));
+      usesCustomerSearch = true;
     }
     clauses.push(searchParts.length ? `(${searchParts.join(" OR ")})` : "0");
     bindings.push(...searchBindings);
@@ -743,7 +744,7 @@ const listSales: Handler<Env> = async (req, res) => {
                  s.paid_paise,
                  s.notes, s.created_by, s.created_at,
                  s.cancelled_by, s.cancelled_at, s.cancel_reason
-           FROM sales AS s${searchMode === "digits" && shopId && searchScope === "name_invoice" ? " INDEXED BY idx_sales_shop_seq" : ""}
+            FROM sales AS s${usesCustomerSearch ? " INDEXED BY idx_sales_customer" : searchMode === "digits" && shopId && searchScope === "name_invoice" ? " INDEXED BY idx_sales_shop_seq" : ""}
           WHERE ${clauses.length ? clauses.join(" AND ") : "1 = 1"}
           ORDER BY s.created_at DESC, s.id DESC
           LIMIT ?

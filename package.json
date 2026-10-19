@@ -13,8 +13,8 @@
     "test": "vitest run",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "db:seed:local": "wrangler d1 execute DB --local --file=scripts/seed.sql",
-    "db:seed:auth:local": "wrangler d1 execute DB --local --file=scripts/seed-auth.sql",
+    "db:seed:local": "wrangler d1 execute DB --local --file=scripts/dev-only/seed.sql",
+    "db:seed:auth:local": "wrangler d1 execute DB --local --file=scripts/dev-only/seed-auth.sql",
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {

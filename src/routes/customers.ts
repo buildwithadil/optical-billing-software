@@ -12,6 +12,8 @@ import { requireAuth } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
 import { getAuthenticatedUser } from "../lib/session";
 import { parseJson, parseQuery } from "../lib/http";
+import { buildCustomerTokenMatch } from "../lib/customer-search";
+import { customerSearchTokens } from "../../shared/customerTokens";
 import type { Env } from "../types";
 
 interface CustomerRow {
@@ -120,32 +122,22 @@ async function findPrescription(env: Env, id: string): Promise<PrescriptionRow |
 
 async function listCustomerRows(env: Env, query: string, cursor: { created_at: string; id: string } | null, limit: number): Promise<CustomerRow[]> {
   const amount = limit + 1;
-  const search = escapeLike(query);
-
-  if (query && cursor) {
-    return (await env.DB
-      .prepare(
-         `SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes, created_at, updated_at
-         FROM customers
-         WHERE (name LIKE ? COLLATE NOCASE ESCAPE '\\' OR phone LIKE ? ESCAPE '\\')
-           AND (created_at < ? OR (created_at = ? AND id < ?))
-         ORDER BY created_at DESC, id DESC
-         LIMIT ?`
-      )
-      .bind(`%${search}%`, `%${search}%`, cursor.created_at, cursor.created_at, cursor.id, amount)
-      .all<CustomerRow>()).results;
-  }
-
   if (query) {
+    const match = buildCustomerTokenMatch(query, true);
+    if (!match.valid) return [];
+    const cursorClause = cursor ? "WHERE c.created_at < ? OR (c.created_at = ? AND c.id < ?)" : "";
+    const cursorBindings = cursor ? [cursor.created_at, cursor.created_at, cursor.id] : [];
     return (await env.DB
       .prepare(
-         `SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes, created_at, updated_at
-         FROM customers
-         WHERE name LIKE ? COLLATE NOCASE ESCAPE '\\' OR phone LIKE ? ESCAPE '\\'
-         ORDER BY created_at DESC, id DESC
+        `${match.withClause}
+         SELECT c.id, c.name, c.phone, c.alt_phone, c.email, c.address, c.state_code, c.dob, c.notes, c.created_at, c.updated_at
+         FROM customers AS c
+         ${match.customerJoins("c")}
+         ${cursorClause}
+         ORDER BY c.created_at DESC, c.id DESC
          LIMIT ?`
       )
-      .bind(`%${search}%`, `%${search}%`, amount)
+      .bind(...match.bindings, ...cursorBindings, amount)
       .all<CustomerRow>()).results;
   }
 
@@ -204,6 +196,9 @@ const createCustomer: Handler<Env> = async (req, res) => {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(id, input.name, input.phone, input.alt_phone ?? null, input.email ?? null, input.address ?? null, input.state_code ?? null, input.dob ?? null, input.notes ?? null, actor.id, at, at),
+    ...customerSearchTokens({ name: input.name, phone: input.phone, alt_phone: input.alt_phone }).map((token) =>
+      req.env.DB.prepare("INSERT INTO customer_search_tokens (token, customer_id, kind) VALUES (?, ?, ?)").bind(token.token, id, token.kind)
+    ),
     auditStatement(req.env, {
       userId: actor.id,
       action: "customer.create",
@@ -289,6 +284,11 @@ export const patchCustomer: Handler<Env> = async (req, res) => {
     .filter((field) => input[field] !== undefined);
   const at = new Date().toISOString();
 
+  const nextCustomer = {
+    name: input.name ?? existing.name,
+    phone: input.phone ?? existing.phone,
+    alt_phone: input.alt_phone !== undefined ? input.alt_phone : existing.alt_phone
+  };
   await req.env.DB.batch([
     req.env.DB
       .prepare(
@@ -296,6 +296,10 @@ export const patchCustomer: Handler<Env> = async (req, res) => {
          WHERE id = ?`
       )
       .bind(...fields.map((field) => input[field] ?? null), at, existing.id),
+    req.env.DB.prepare("DELETE FROM customer_search_tokens WHERE customer_id = ?").bind(existing.id),
+    ...customerSearchTokens(nextCustomer).map((token) =>
+      req.env.DB.prepare("INSERT INTO customer_search_tokens (token, customer_id, kind) VALUES (?, ?, ?)").bind(token.token, existing.id, token.kind)
+    ),
     auditStatement(req.env, {
       userId: actor.id,
       action: "customer.update",

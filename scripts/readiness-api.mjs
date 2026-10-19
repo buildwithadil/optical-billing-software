@@ -1,4 +1,4 @@
-// Run only against an isolated, freshly migrated and seed.sql-seeded DB.
+// Run only against an isolated DB freshly migrated and seeded with scripts/dev-only/seed.sql.
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";

@@ -3,6 +3,7 @@ import type { ErrorHandler, Handler } from "blazefw";
 import { requestId } from "blazefw/middleware/request-id";
 import { secureHdrs } from "blazefw/middleware/secure-headers";
 import { csrfGuard } from "./middleware/csrf";
+import { d1MetaMiddleware } from "./middleware/d1-meta";
 import { authRouter } from "./routes/auth";
 import { auditRouter } from "./routes/audit";
 import { categoriesRouter } from "./routes/categories";
@@ -36,6 +37,7 @@ const contentSecurityPolicy = [
 ].join("; ");
 const secureHeadersMiddleware = secureHdrs({ contentSecurityPolicy }) as unknown as Handler<Env>;
 
+app.use(d1MetaMiddleware);
 app.use(requestIdMiddleware);
 app.use(secureHeadersMiddleware);
 app.use("/api", csrfGuard);

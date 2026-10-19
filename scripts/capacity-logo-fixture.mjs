@@ -9,7 +9,7 @@ export const TARGET_SALES = [1000, 10000, 50000];
 const at = "2026-03-01T04:30:00.000Z", fy = "26-27";
 const uuid = (kind, index) => `00000000-0000-4${kind}00-8000-${(index + 1).toString(16).padStart(12, "0")}`;
 const migrationNames = ["0001_init.sql", "0002_phase8_indexes.sql", "0003_final_fixes.sql", "0004_invoice_v2.sql", "0005_phone2.sql", "0006_perf.sql"];
-const sourceFiles = [...migrationNames.map((name) => `migrations/${name}`), "scripts/seed.sql"];
+const sourceFiles = [...migrationNames.map((name) => `migrations/${name}`), "scripts/dev-only/seed.sql"];
 const sources = sourceFiles.map((path) => ({ path, sql: readFileSync(new URL(`../${path}`, import.meta.url), "utf8") }));
 export const fixtureProvenance = sources.map(({ path, sql }) => ({ path, sha256: createHash("sha256").update(sql).digest("hex") }));
 let images;
