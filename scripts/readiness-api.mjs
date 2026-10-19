@@ -42,7 +42,7 @@ assert.equal(auth.status, 200, "Admin login is required for subsequent checks");
 await check("cookie flags", async () => {
   for (const flag of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/"]) assert.ok(auth.headers.get("set-cookie").includes(flag), flag);
 });
-const shopInput = (name, prefix, gstin = null, inclusive = true) => ({ name, invoice_prefix: prefix, invoice_format: "{PREFIX}/{FY}/{SEQ4}", gstin, tax_inclusive: inclusive, state_code: "27", upi_vpa: "readiness@upi", upi_payee_name: "Readiness Payee" });
+const shopInput = (name, prefix, gstin = null, inclusive = true) => ({ name, invoice_prefix: prefix, invoice_format: "{PREFIX}/{FY}/{SEQ4}", gstin, tax_inclusive: inclusive, state_code: "27", phone: "9000000001", phone2: "9000000002", upi_vpa: "readiness@upi", upi_payee_name: "Readiness Payee" });
 const gst = await expect(admin, "POST", "/api/shops", shopInput("Readiness Tax", "RT", "27ABCDE1234F1Z5"), 201);
 const plain = await expect(admin, "POST", "/api/shops", shopInput("Readiness Plain", "RP"), 201);
 const user = await expect(admin, "POST", "/api/users", { username: "readiness-keeper", name: "Readiness Keeper", password: credentials.keeper, role: "shopkeeper", shop_ids: [gst.id] }, 201);
@@ -83,9 +83,14 @@ const makeSale = (shop, extra = {}) => ({ id: randomUUID(), shop_id: shop.id, cu
 const brandImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const brandLogo = await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Brand", data_url: brandImage, sort_order: 10, active: true }, 201);
 const earlierBrandLogo = await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Earlier Brand", data_url: brandImage, sort_order: 5, active: true }, 201);
+await check("brand logo limit is seven active logos", async () => {
+  for (let index = 0; index < 5; index += 1) await expect(admin, "POST", "/api/brand-logos", { name: `Readiness Extra ${index}`, data_url: brandImage, sort_order: 20 + index, active: true }, 201);
+  await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Eighth", data_url: brandImage, sort_order: 99, active: true }, 409);
+  assert.equal((await expect(admin, "GET", "/api/brand-logos", undefined, 200)).brand_logos.filter((logo) => logo.active).length, 7);
+});
 await check("brand logo list is ordered and explicit IDs are validated", async () => {
   const listed = await expect(admin, "GET", "/api/brand-logos", undefined, 200);
-  assert.deepEqual(listed.brand_logos.filter((logo) => logo.active).map((logo) => logo.id), [earlierBrandLogo.id, brandLogo.id]);
+   assert.deepEqual(listed.brand_logos.filter((logo) => logo.active).map((logo) => logo.id).slice(0, 2), [earlierBrandLogo.id, brandLogo.id]);
   await expect(admin, "POST", "/api/sales", makeSale(gst, { logo_ids: [randomUUID()] }), 422);
 });
 const deliveryDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -109,7 +114,7 @@ await check("inclusive GST, typed rate, Lens prescription, advance", async () =>
   assert.equal(inclusive.taxable_paise, 10000); assert.equal(inclusive.cgst_paise + inclusive.sgst_paise, 1800); assert.equal(inclusive.paid_paise, 2000); assert.equal(inclusive.payments[0].kind, "advance");
   assert.equal(inclusive.items[0].lens_name, lens.name);
   assert.equal(inclusive.delivery_date, deliveryDate);
-  assert.deepEqual(inclusive.logo_ids, [earlierBrandLogo.id, brandLogo.id]);
+   assert.equal(inclusive.logo_ids.length, 7); assert.deepEqual(inclusive.logo_ids.slice(0, 2), [earlierBrandLogo.id, brandLogo.id]);
   assert.equal((await expect(admin, "GET", `/api/sales/${inclusive.id}`, undefined, 200)).items[0].lens_name, lens.name);
 });
 await expect(admin, "PATCH", "/api/shops", { id: gst.id, tax_inclusive: false }, 200);
@@ -120,6 +125,7 @@ await check("exclusive GST with percent discount", async () => {
 });
 const plainSale = await expect(admin, "POST", "/api/sales", makeSale(plain, { logo_ids: [], discount: { type: "amount", amount_paise: 123 } }), 201);
 await check("non-GST request omits tax fields; server zeros tax", async () => {
+  assert.equal(plainSale.prescription_id, null);
   assert.equal(plainSale.gst_applied, false); assert.equal(plainSale.cgst_paise + plainSale.sgst_paise + plainSale.igst_paise, 0); assert.equal(Object.hasOwn(plainSale.items[0], "hsn"), false); assert.equal(plainSale.items[0].gst_rate_bp, 0);
   assert.deepEqual(plainSale.logo_ids, []);
 });

@@ -42,7 +42,7 @@ async function inspectPdf(bytes, sale, { onePage = false } = {}) {
       dimensions.push([right - left, top - bottom]);
       text.push((await page.getTextContent()).items.filter((item) => "str" in item).map((item) => item.str).join(" "));
     }
-    const content = text.join(" ").replace(/\s+/gu, " ");
+       const content = text.join(" ").replace(/\s+/gu, " ");
     const total = `${Math.trunc(sale.total_paise / 100)}.${String(sale.total_paise % 100).padStart(2, "0")}`;
     const evidence = { bytes: bytes.length, pages: pdf.numPages, dimensionsPt: dimensions, textCharactersPerPage: text.map((value) => value.trim().length) };
     try {
@@ -54,7 +54,7 @@ async function inspectPdf(bytes, sale, { onePage = false } = {}) {
         .replace(/[\uE071-\uE07A]/gu, (character) => String(character.codePointAt(0) - 0xE071))
         .replaceAll("\uEE55", "-");
       const compact = (value) => pdfText(value).replace(/\s+/gu, "").toLocaleLowerCase("en-IN");
-      const commonTerms = ["Invoice", sale.invoice_no, fixture.customer.name, ...sale.items.flatMap((item) => [item.category_name, item.lens_name ?? ""]), "Qty", "Total", "Balance due", total, "₹"];
+       const commonTerms = ["Invoice", sale.invoice_no, fixture.customer.name, sale.shop_snapshot.billed_by ?? "", ...sale.items.flatMap((item) => [item.category_name, item.lens_name ?? ""]), "Qty", "Total", "Balance due", total, "₹"];
       for (const term of commonTerms.filter(Boolean)) assert.ok(compact(content).includes(compact(term)), `PDF missing ${term}`);
       if (sale.gst_applied) {
         for (const term of ["Tax Invoice", fixture.gst.name, "Tax", "Prescription", "SPH", "CYL", "AXIS", "ADD", "Payments received", "UPI"]) assert.ok(compact(content).includes(compact(term)), `GST PDF missing ${term}`);
@@ -84,6 +84,12 @@ async function click(page, name) {
   const box = await button.boundingBox();
   assert.ok(box && box.width >= 44 && box.height >= 44, `${name}: main action under 44px`);
   await button.click();
+}
+async function pickCatalogOption(page, editor, pickerIndex, pickerName, optionName) {
+  await editor.locator('button[aria-haspopup="dialog"]').nth(pickerIndex).click();
+  const picker = page.getByRole("dialog", { name: pickerName, exact: true });
+  await picker.getByRole("searchbox").fill(optionName);
+  await picker.getByRole("option", { name: optionName, exact: true }).click();
 }
 async function overflow(page, name) {
   await record(name, async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false, "Horizontal document overflow"));
@@ -120,17 +126,14 @@ for (const width of [360, 768, 1280]) {
     const dialog = page.getByRole("dialog", { name: "Add item" });
     assert.equal(await dialog.getByLabel("Item name", { exact: true }).count(), 0);
     assert.equal(await dialog.getByLabel("HSN", { exact: true }).count(), 0);
-    await dialog.getByRole("combobox", { name: "Category", exact: true }).fill("Lens");
-    await dialog.getByRole("option", { name: "Lens", exact: true }).click();
-    await dialog.getByRole("combobox", { name: "Lens name", exact: true }).fill(fixture.lens.name);
-    await dialog.getByRole("option", { name: fixture.lens.name, exact: true }).click();
+    await pickCatalogOption(page, dialog, 0, "Category", "Lens");
+    await pickCatalogOption(page, dialog, 1, "Lens name", fixture.lens.name);
     await dialog.locator("label").filter({ hasText: "Price" }).locator("input").fill("118");
     await dialog.locator("label").filter({ hasText: "GST" }).locator("input").fill("18");
     await dialog.getByRole("button", { name: "Add item", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     await page.getByRole("button", { name: "Add item", exact: true }).click();
-    await dialog.getByRole("combobox", { name: "Category", exact: true }).fill("Frame");
-    await dialog.getByRole("option", { name: "Frame", exact: true }).click();
+    await pickCatalogOption(page, dialog, 0, "Category", "Frame");
     await dialog.locator("label").filter({ hasText: "Price" }).locator("input").fill("100");
     await dialog.locator("label").filter({ hasText: "GST" }).locator("input").fill("18");
     await dialog.getByRole("button", { name: "Add item", exact: true }).click();
@@ -138,7 +141,7 @@ for (const width of [360, 768, 1280]) {
     await page.getByLabel("Right cylinder", { exact: true }).fill("-0.5");
     await page.getByLabel("Right axis", { exact: true }).fill("90");
     await overflow(page, `${width}: prescription overflow`);
-    await page.getByRole("button", { name: "Back", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Back", exact: true }).first().waitFor();
     await click(page, "Save prescription");
     await click(page, "Advance"); await page.getByLabel("Amount (₹)").fill("50"); await click(page, "UPI");
     const canvas = page.locator("canvas[aria-label^='UPI QR']"); await canvas.waitFor({ state: "visible" });
@@ -172,7 +175,8 @@ for (const width of [360, 768, 1280]) {
     });
     await page.emulateMedia({ media: "print" });
     await page.locator(".invoice-page").waitFor({ state: "visible" });
-    const invoice = await page.locator(".invoice-page").innerText();
+     const invoice = await page.locator(".invoice-page").innerText();
+     assert.ok(invoice.includes([sale.shop_snapshot.phone, sale.shop_snapshot.phone2].filter(Boolean).join(", ")), "Invoice screen must print both shop phones with a comma");
     for (const term of ["Tax Invoice", fixture.gst.gstin, "GST", "Prescription", fixture.lens.name]) assert.ok(invoice.toLowerCase().includes(term.toLowerCase()), term);
     assert.equal(/\bHSN\b/u.test(invoice), false, "Removed HSN column must be absent");
     assert.equal(sale.items[0].lens_name, fixture.lens.name);
@@ -217,7 +221,7 @@ for (const width of [360, 768, 1280]) {
       try {
         const toast = page.getByRole("status");
         await toast.waitFor({ state: "visible" });
-        assert.equal(await toast.evaluate((node) => [...node.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.textContent).join("").trim()), "PDF saved.");
+        assert.equal(await toast.evaluate((node) => [...node.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).map((child) => child.textContent).join("").trim()), "Invoice downloaded");
         assert.equal(download.suggestedFilename(), `${sale.invoice_no.replaceAll("/", "-")}.pdf`);
         assert.equal(await download.failure(), null);
         const stream = await download.createReadStream(); assert.ok(stream, "Downloaded PDF must be readable");
@@ -225,7 +229,7 @@ for (const width of [360, 768, 1280]) {
         const evidence = await inspectPdf(Buffer.concat(chunks), sale);
         assert.ok(requestedAssets.some((path) => /\/invoice-pdf-/u.test(path)), "Lazy invoice PDF chunk requested");
         assert.ok(requestedAssets.some((path) => /\/jspdf\./u.test(path)), "Lazy PDF library chunk requested");
-        return { ...evidence, filename: download.suggestedFilename(), unsupportedFileSharingForced: true, actualDownload: true, toast: "PDF saved." };
+        return { ...evidence, filename: download.suggestedFilename(), unsupportedFileSharingForced: true, actualDownload: true, toast: "Invoice downloaded" };
       } finally { await download.delete(); }
     });
     await record(`${width}: native-share AbortError stays silent (API simulation)`, async () => {
@@ -255,7 +259,8 @@ for (const width of [360, 768, 1280]) {
         return { apiSimulation: true, realPhoneShareSheet: "NOT TESTED", silent: true, downloads: 0 };
       } finally { page.off("download", onDownload); }
     });
-    await page.goto(`${base}/sales/${sale.id}`);
+     await page.goto(`${base}/sales/${sale.id}`);
+     await page.getByText(`Billed by: ${sale.shop_snapshot.billed_by}`, { exact: true }).waitFor();
     const payment = page.waitForResponse((res) => res.url().endsWith(`/sales/${sale.id}/payments`) && res.request().method() === "POST");
     void payment.catch(() => undefined);
     await click(page, "Record cash payment"); const paid = await payment; assert.equal(paid.status(), 201); assert.equal((await paid.json()).balance_paise, 0);

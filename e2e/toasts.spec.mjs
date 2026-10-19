@@ -6,6 +6,7 @@ const cases = [
   { name: "500", status: 500, message: "Something went wrong. Try again." },
   { name: "403", status: 403, message: "You don't have access to this." },
   { name: "401", status: 401, message: "Session expired. Sign in again." },
+  { name: "422", status: 422, message: "Fix highlighted fields." },
   { name: "network", status: 0, message: "No connection. Try again." }
 ];
 const user = { id: "00000000-0000-4000-8000-000000000001", username: "test", name: "Test User", role: "admin" };
@@ -24,6 +25,7 @@ try {
     const toast = page.getByRole("status");
     await toast.waitFor();
     assert.equal((await toast.textContent())?.replace("Dismiss", "").trim(), scenario.message, `${scenario.name} toast`);
+    if (scenario.status === 401) await page.waitForURL("**/login");
     await page.close();
   }
 } finally {

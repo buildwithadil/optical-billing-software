@@ -12,3 +12,4 @@
 - `v1.0.0-ui` — UI redesign with token-based themes, self-hosted fonts, responsive navigation, shared components, and polished POS screens.
 - `v1.0.0-rc1` — Production-readiness evidence and focused mobile/offline/header/audit fixes; NOT READY pending cross-user cached-invoice authorization and verified Free-plan login CPU fit (see `docs/PRODUCTION_READINESS.md`).
 - `v1.0.0-rc2` — User-scoped offline caches, clean session bootstrap, guarded settings navigation, bounded/atomic shop changes, and refreshed readiness evidence; READY WITH CONDITIONS pending verified Free-plan CPU fit.
+- `v1.4.0-final-audit` — Reproducible local readiness evidence, validation/search/concurrency assertions, client runbook, and local capacity study; production release remains blocked by owner-only Cloudflare, recovery, settlement, and device checks.
