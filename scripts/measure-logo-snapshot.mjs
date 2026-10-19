@@ -3,12 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { deflateSync } from "node:zlib";
 import { randomUUID } from "node:crypto";
+import { pathToFileURL } from "node:url";
 
-const base = process.env.LOGO_URL;
-const path = process.env.LOGO_DB_PATH;
-assert.ok(base && path && process.env.LOGO_USERNAME && process.env.LOGO_PASSWORD);
-assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
-const db = new DatabaseSync(path);
 const crc = (bytes) => {
   let value = 0xffffffff;
   for (const byte of bytes) {
@@ -50,6 +46,12 @@ export function pngNear(targetBytes) {
   return encode(low);
 }
 
+async function main() {
+const base = process.env.LOGO_URL;
+const path = process.env.LOGO_DB_PATH;
+assert.ok(base && path && process.env.LOGO_USERNAME && process.env.LOGO_PASSWORD);
+assert.ok(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
+const db = new DatabaseSync(path);
 let cookie = "";
 async function request(method, endpoint, body) {
   const response = await fetch(`${base}/api${endpoint}`, {
@@ -104,3 +106,6 @@ for (const kb of [40, 150]) {
 }
 console.log(JSON.stringify({ revision: "v1.4.1-perf", results, rowMethod: "Sum of UTF-8 stored value bytes; excludes SQLite record/index overhead", storageMethod: "MEASURED SQLite page_count × page_size for 1,000 cloned sales with identical indexes, with vs without image; no related-row cost included" }, null, 2));
 db.close();
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

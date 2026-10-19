@@ -113,7 +113,7 @@ function ShopsSection({ shops, onChange, notify, onDirtyChange }: { shops: Shop[
   function requestChange(action: () => void) { if (busy || logoBusy) return; if (dirty) setDiscardAction(() => action); else action(); }
   function discardChanges() { const action = discardAction; setDiscardAction(null); setDirtyState(false); action?.(); }
   function update<K extends keyof ShopInput>(key: K, value: ShopInput[K]) { setDirtyState(true); setDraft((current) => ({ ...current, [key]: value })); }
-  function selectShop(shop: Shop) { requestChange(() => { validation.reset(); setSelectedId(shop.id); setIsNew(false); setError(null); const next = shopDraft(shop); setDraft(next); setBaseline(next); }); }
+  function selectShop(shop: Shop) { if (selectedId === shop.id && !isNew) return; requestChange(() => { validation.reset(); setSelectedId(shop.id); setIsNew(false); setError(null); const next = shopDraft(shop); setDraft(next); setBaseline(next); }); }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy || logoBusy) return;
     const input = validation.validate(); if (!input) return;

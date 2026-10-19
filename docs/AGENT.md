@@ -114,6 +114,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 - Sale creation is **one atomic `DB.batch([...])`**: (1) increment `invoice_counters`, (2) insert sale using the counter value via subquery, (3) insert items, (4) insert first payment (if any), (5) insert audit row. If anything fails, the whole batch rolls back (no counter gap).
 - **Never delete** sales or payments. Cancel instead (admin only): status → `cancelled`, reason required, number stays used and printed as CANCELLED.
 - **Snapshots:** save shop/customer details, `paper_format`, `billed_by`, category/lens names, prices and tax rates. New item `name` equals the category; legacy item names remain a secondary label. Settings/catalog renames never change old bills. Legacy HSN columns are unused.
+- New shop snapshots save only an immutable `logo_asset_id`; `shop_logo_assets` stores each distinct image once and rejects UPDATE/DELETE. Detail responses resolve `shop_logo_data_url` separately and offline sale caches retain it. Old embedded-image snapshots/caches still render; never rewrite old invoices or resolve their logo from live shop settings. Shop/sales/customer-history lists contain no image bytes or snapshots.
 - Optional `delivery_date` is stored as a valid IST `YYYY-MM-DD` value that is today or later, and selected reusable `logo_ids` are stored in order in the sale snapshot. Brand logo assets are append-only: admins may update name, active state, and sort order, but never replace image data or delete a row.
 
 ### 5.2 Payments (advance + balance)
@@ -182,6 +183,7 @@ Settings & admin (admin only unless noted)
 - `GET /settings/theme` — **public** (login screen branding), `PUT /settings/theme`
 - `GET/PUT /settings/general` (app name and invoice defaults)
 - `GET/POST/PATCH /shops` (`GET` returns only accessible shops for shopkeepers, with public fields)
+- `GET /shops/:id` — admin-only shop settings detail, including the current resolved shop image; lists return metadata only.
 - `GET /brand-logos` (authenticated roles; all records including inactive, with `id`, `name`, `data_url`, `sort_order`, `active`, `created_at`), `POST/PATCH /brand-logos` (admin; 2–40 character names, PNG/JPEG/WebP data URLs ≤40 KB, max 7 active logos)
 - `GET/POST/PATCH /users`, `POST /users/:id/reset-password`, `PUT /users/:id/shops`
 - `GET/POST/PATCH /categories` and `/lens-names`: both roles can read active names, create and rename; admin can request all, hide/unhide and reorder. Names are trimmed, 2–40 characters, case-insensitively unique. Duplicate creates return the existing record; conflicting renames return 409.
@@ -240,7 +242,7 @@ Conventions
 - Derive hover/tint/ring colors from the single accent with `color-mix()`. **Enforce a contrast check** (WCAG AA) and block unreadable accent choices.
 - Theme is loaded from `GET /api/settings/theme` at startup and **cached in localStorage** to avoid a color flash.
 - **Invoice branding is per shop**: logo, accent, header/footer text, paper format (5×7 portrait / A4 / thermal 80 mm).
-- Logos are stored as a **small base64 data URL in D1** (client-side resized to ≤ 300 px, ≤ 150 KB). No R2.
+- Shop logos are stored once as a **small base64 data URL in append-only D1 assets**. Browser resize: ≤300 px wide, aspect ratio/transparency retained, smallest chosen PNG/WebP, target <40 KiB, hard limit 150 KiB decoded bytes. Theme/brand limits are separate. No R2.
 
 **Screens**
 1. **Login** — branded, username + password/PIN.

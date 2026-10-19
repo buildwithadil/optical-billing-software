@@ -36,6 +36,8 @@ The performance migration is safe for existing local data: it backfills `paid_pa
 
 Shop logos live once in `shop_logo_assets`. New invoices keep the selected `logo_asset_id`, and sale detail resolves it as `shop_logo_data_url` outside the snapshot; offline sale/invoice caches retain that field. Legacy invoices with embedded images still render. Changing/removing a shop logo never changes an earlier invoice. Sales and customer-history lists contain no snapshots or image bytes; shop lists contain metadata only (the admin detail endpoint resolves the image). Migration assets have a null hash because D1 SQL has no SHA-256 function; identical uploads also compare those legacy bytes before inserting. New assets use WebCrypto SHA-256 and a unique hash index.
 
+Shop uploads are resized in the browser to at most **300 px wide**, preserving aspect ratio and transparency. The smallest chosen PNG/WebP candidate targets **under 40 KiB**; the hard limit is **150 KiB of decoded image bytes** (not base64 text). Invalid/oversize selections show inline feedback and a toast without replacing the previous logo. Theme and brand-logo limits are unchanged. Assets are append-only, so each distinct logo revision costs storage once; clearing a shop logo does not delete an old invoice's asset. See [`docs/LOGO_STORAGE.md`](docs/LOGO_STORAGE.md) for before/after measurements and local reproduction commands.
+
 ## Checks
 
 Run the repository's test command offline:

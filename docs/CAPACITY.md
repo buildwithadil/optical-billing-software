@@ -4,6 +4,8 @@
 
 This is a **directional local study**, not a Cloudflare Free-plan approval. It establishes that the current local SQLite/D1 workload becomes materially slower as one shop reaches 50,000 sales, while the sale-create path remains comparatively stable. The release decision remains **OPEN** until the owner measures the deployed Worker on the actual account and confirms the Free-plan CPU, D1 row quotas, and peak-day traffic.
 
+**Latest storage evidence is the logo-assets rerun below.** The earlier tiny-logo storage conclusion is invalid for inline real images; [`LOGO_STORAGE.md`](LOGO_STORAGE.md) measures the original 40/150 KiB duplication and the asset fix. Historical timing tables are not remeasurements of the logo release.
+
 ## Measured local results
 
 The harness ran against Wrangler's local D1 emulator with one shop, one customer, one item, one full cash payment, and one audit row per synthetic sale. Each endpoint was warmed once and then sampled five times. Times are end-to-end HTTP times from the local Node client and include the authenticated session refresh write.
@@ -103,16 +105,39 @@ The 7.4 write estimate is `1 sale + 2 average items + 1.4 payments + 2 audit row
 
 ### ESTIMATED: years to the 5 GB storage limit
 
-Using the 3,457-byte incremental slope above and subtracting a conservative 18 MB baseline, the rough years until 5 GB are:
+The previous 79.0/26.3/13.2/6.6-year table used a tiny inline logo and an incomplete synthetic fixture. **Do not use it to justify inline real logos.** The current projection uses the newly generated, relationally valid full datasets and real shared images measured below: **5,047.5008 incremental bytes/sale**, with an 18 MB baseline floor.
 
-| Sales/day | Estimated years to 5 GB |
-|---:|---:|
-| 50 | 79.0 |
-| 150 | 26.3 |
-| 300 | 13.2 |
-| 600 | 6.6 |
+| Sales/day | Estimated years, ~40 KiB shared shop logos | Estimated years, ~150 KiB shared shop logos |
+|---:|---:|---:|
+| 50 | 54.1 | 54.1 |
+| 150 | 18.0 | 18.0 |
+| 300 | 9.0 | 9.0 |
+| 600 | 4.5 | 4.5 |
 
-These figures are storage extrapolations only. They exclude future schema changes, larger logos/snapshots, exports, SQLite/WAL overhead, and Cloudflare's actual D1 accounting.
+Formula: `(5,000,000,000 - 18,000,000) / (5,047.5008 × sales/day × 365)`. Both profiles have the same incremental slope: image growth is a fixed shared-asset cost, not a per-sale cost. The 18 MB baseline floor covers the small fixed difference in both profiles. These remain storage-only extrapolations; more items/Rx versions/payments/audits, longer text, new logo revisions, retained legacy inline invoices, churn/WAL/fragmentation and D1 accounting change the result. No request/read/write/CPU headroom is implied.
+
+### MEASURED: reproducible logo-assets full-dataset rerun
+
+`scripts/capacity-logo-storage.mjs` now builds its sources from tracked migrations 0001–0006 and `scripts/seed.sql`, then applies 0007 to **synthetic copies** and models NEW invoices with asset references. It does not require an untracked database or change real/legacy invoices. Every scale has two equally used shops, customers at 40% of sales, 20 family customers with exactly 20 sales each, two items/sale, a distinct matching prescription on 60% of sales, 1.4 payments/sale, two audit rows/sale, seven distinct ~24 KiB brand images referenced per sale, and full shop/customer metadata. All invoices in this storage workload are fully paid.
+
+| Sales | Customers | Rx rows | Items | Payments | Audit rows | Compacted bytes, ~40 KiB logos | Compacted bytes, ~150 KiB logos |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 400 | 600 | 2,000 | 1,400 | 2,000 | 5,681,152 | 5,976,064 |
+| 10,000 | 4,000 | 6,000 | 20,000 | 14,000 | 20,000 | 50,999,296 | 51,294,208 |
+| 50,000 | 20,000 | 30,000 | 100,000 | 70,000 | 100,000 | 252,899,328 | 253,194,240 |
+
+Post-fix shop snapshots average **831 bytes** in this fuller fixture, regardless of image size. The two distinct real PNGs in each profile are 40,959/40,704 bytes or 153,600/153,344 bytes. Moving both shared images from ~40 to ~150 KiB costs **294,912 fixed allocated bytes** at every dataset size. All schema/index/related-row costs are included; `VACUUM` leaves zero freelist pages and main-file length equals `page_count × page_size`. All sources and post-fix copies pass integrity/FK checks, payment-cache reconciliation, customer/Rx pairing, brand/asset references, item totals, gap-free counters and expected distributions.
+
+This rebuild also found **352 and 8,992 dangling FK references** in the historical 1k/10k synthetic inputs (none in the 50k input). Those earlier timing observations remain historical, not evidence from a relationally valid realistic workload. The new generator removes that dependency and creates clean fixtures from scratch. Its larger unique-Rx/full-metadata workload explains why the current projection is more conservative than the previous ~3,457-byte slope; the difference is not logo duplication returning.
+
+Reproduce with Node 26, an existing private directory outside the repository, and no server/account/credentials:
+
+```sh
+CAPACITY_SYNTHETIC_ONLY=1 CAPACITY_COPY_DIR="$RUN" \
+node scripts/capacity-logo-storage.mjs > "$RUN/capacity-logo.json"
+```
+
+Generated databases use exclusive unique filenames and stay outside git. Optional `--copy-from-sources <1k.sqlite> <10k.sqlite> <50k.sqlite>` uses read-only synthetic originals and normalizes only the copies. Default from-scratch mode is the recorded projection above. No remote D1 operation or new application dependency is involved.
 
 ### Daily quota failure behavior
 

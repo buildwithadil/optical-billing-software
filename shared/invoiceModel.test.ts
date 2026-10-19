@@ -90,6 +90,13 @@ function payment(index: number, amount = 11800): InvoicePaymentSnapshot {
 }
 
 describe("buildInvoiceModel", () => {
+  test("uses resolved immutable image bytes and retains legacy cached invoice fallback", () => {
+    const sale = { ...makeSale(), shop_snapshot: { ...shop, logo_data_url: "data:image/png;base64,bGVnYWN5", logo_asset_id: "saved-asset" } };
+    expect(buildInvoiceModel(sale, []).header.logo_data_url).toBe(sale.shop_snapshot.logo_data_url);
+    expect(buildInvoiceModel({ ...sale, shop_logo_data_url: "data:image/png;base64,c2F2ZWQ=" }, []).header.logo_data_url).toBe("data:image/png;base64,c2F2ZWQ=");
+    expect(buildInvoiceModel({ ...sale, shop_logo_data_url: null }, []).header.logo_data_url).toBeNull();
+  });
+
   test("keeps GST title, GSTIN, tax column, and rate groups conditional on the saved flag", () => {
     const model = buildInvoiceModel(makeSale(), [payment(0)]);
 
