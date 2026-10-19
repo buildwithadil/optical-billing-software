@@ -18,7 +18,7 @@ npm run db:migrate:local
 npm run dev
 ```
 
-Open the Wrangler URL shown in the terminal. The first setup creates the initial admin only while `users` is empty. Do not commit `.dev.vars` or local D1 state. `scripts/seed.sql` and `scripts/seed-auth.sql` are disposable local fixtures only; never run them against a production database.
+Open the Wrangler URL shown in the terminal. The first setup creates the initial admin only while `users` is empty. Do not commit `.dev.vars` or local D1 state. `scripts/dev-only/seed.sql` and `scripts/dev-only/seed-auth.sql` are disposable local fixtures only; never run them against a production database.
 
 ### Migration history
 
@@ -31,10 +31,13 @@ Migrations are append-only and are applied in order by Wrangler:
 5. `0005_phone2.sql` — optional second shop phone
 6. `0006_perf.sql` — bounded sales/payment indexes, cached `sales.paid_paise` backfill, and the active-unpaid partial index
 7. `0007_logo_assets.sql` — append-only shop logos, existing-shop logo backfill, and immutable asset references for new sale snapshots
+8. `0008_customer_search.sql` — normalized name/phone search tokens backfilled for prefix/range searches
 
 The performance migration is safe for existing local data: it backfills `paid_paise` from the append-only payment ledger and does not alter invoice totals or payment rows.
 
 Shop logos live once in `shop_logo_assets`. New invoices keep the selected `logo_asset_id`, and sale detail resolves it as `shop_logo_data_url` outside the snapshot; offline sale/invoice caches retain that field. Legacy invoices with embedded images still render. Changing/removing a shop logo never changes an earlier invoice. Sales and customer-history lists contain no snapshots or image bytes; shop lists contain metadata only (the admin detail endpoint resolves the image). Migration assets have a null hash because D1 SQL has no SHA-256 function; identical uploads also compare those legacy bytes before inserting. New assets use WebCrypto SHA-256 and a unique hash index.
+
+Customer search uses `customer_search_tokens`: name words are matched by token-prefix ranges, phone searches use digit prefixes and exact four-digit last-four tokens, and multiple name words intersect. Customer create/edit rewrites tokens in the same D1 batch as the customer row. Sales keeps name/phone/invoice scope; Home keeps name/invoice scope. See [`docs/CUSTOMER_SEARCH.md`](docs/CUSTOMER_SEARCH.md) for the measured pre-index plan and scan baseline.
 
 Shop uploads are resized in the browser to at most **300 px wide**, preserving aspect ratio and transparency. The smallest chosen PNG/WebP candidate targets **under 40 KiB**; the hard limit is **150 KiB of decoded image bytes** (not base64 text). Invalid/oversize selections show inline feedback and a toast without replacing the previous logo. Theme and brand-logo limits are unchanged. Assets are append-only, so each distinct logo revision costs storage once; clearing a shop logo does not delete an old invoice's asset. See [`docs/LOGO_STORAGE.md`](docs/LOGO_STORAGE.md) for before/after measurements and local reproduction commands.
 
@@ -76,17 +79,6 @@ npx --no-install wrangler secret delete SETUP_TOKEN
 - **Full backup:** an authorized owner should export SQL privately before migrations and retain the release, migration, and row-count metadata. Use `npx --no-install wrangler d1 export DB --remote --output=<private-dump.sql>` only after confirming the command and target database with `wrangler d1 export --help`.
 - **Restore rehearsal:** restore a full dump into a separate empty recovery D1 database with `npx --no-install wrangler d1 execute <recovery-database> --remote --file=<private-dump.sql>`; do not apply application migrations before importing a full dump. Compare counts, foreign keys, invoice counters, snapshots, and money totals, then revoke restored sessions.
 - **Lost admin:** there is no public reset endpoint. Do not improvise production SQL or reuse a setup token. Escalate to the authorized owner, preserve a private backup/audit trail, and use the Cloudflare-controlled recovery procedure for the account.
-
-## Container
-
-The Dockerfile pins the Node major version, installs from the lockfile, builds the app, and starts local Wrangler on port 8787:
-
-```sh
-docker build -t optical-pos .
-docker run --rm -p 8787:8787 optical-pos
-```
-
-The container does not contain credentials or production D1 state. Supply local secrets through an untracked environment file or Cloudflare secret configuration.
 
 ## Scope and safety
 

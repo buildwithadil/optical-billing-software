@@ -181,6 +181,14 @@ CREATE INDEX idx_customers_phone ON customers(phone);
 CREATE INDEX idx_customers_name  ON customers(name COLLATE NOCASE);
 CREATE INDEX idx_customers_created ON customers(created_at DESC, id DESC);
 
+CREATE TABLE customer_search_tokens (
+  token TEXT NOT NULL,
+  customer_id TEXT NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('name', 'phone', 'phone_last4')),
+  PRIMARY KEY (token, customer_id)
+);
+CREATE INDEX idx_customer_search_tokens_customer ON customer_search_tokens(customer_id);
+
 -- Immutable: to change a prescription, insert a new row.
 CREATE TABLE prescriptions (
   id           TEXT PRIMARY KEY,

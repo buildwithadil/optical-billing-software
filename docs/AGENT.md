@@ -164,6 +164,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 - Phone is required and **searchable but NOT unique** (families share numbers). Search by name or phone; show all matches.
 - Adding a customer inline needs only **name + phone**. Everything else is optional.
 - Customers are shared across all shops. Their history shows sales (with shop), dues and prescriptions.
+- Customer name/phone search uses the append-only-schema `customer_search_tokens` table. Name words are lowercase ASCII letter/digit tokens split on other characters and queried by `(token, customer_id)` prefix ranges; phones are stored as digit-only full values plus last-four values. Every name word intersects. Customer writes update tokens in the same D1 batch. Sales searches name/phone/invoice, Home searches name/invoice only; invoice sequence lookup remains separate.
 - Shop contact phones may contain one or two comma/slash-separated mobile numbers or STD-coded landlines (8–12 digits); customer phone validation remains mobile-only.
 
 ---
