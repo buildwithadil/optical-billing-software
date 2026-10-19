@@ -8,6 +8,7 @@ describe("customer token search SQL", () => {
     expect(match.withClause).toContain("token >= ? AND token < ?");
     expect(match.withClause).toContain("kind = 'name'");
     expect(match.matchJoins).toContain("INNER JOIN name_match_1");
+    expect(customerTokenIdsQuery("Mary ann", false).sql).toContain("FROM name_match_0 INNER JOIN name_match_1");
     expect(match.withClause).not.toContain("LIKE");
     expect(match.bindings).toEqual(["mary", "mary\uffff", "ann", "ann\uffff"]);
   });

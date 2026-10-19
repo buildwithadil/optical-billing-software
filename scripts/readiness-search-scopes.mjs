@@ -22,7 +22,7 @@ assert.equal((await sales(phone, "name_invoice")).length, 0, "Home must not sear
 
 const awkward = await api("POST", "/api/customers", { name: "D'Souza Mary-Ann", phone: "9000000123", alt_phone: "9111110123" });
 async function customers(query) { return (await api("GET", `/api/customers?q=${encodeURIComponent(query)}&limit=25`)).customers; }
-for (const query of ["d", "souza", "mary", "mary ann", "900", "0123", "MARY-ANN"]) {
+for (const query of ["sou", "mary", "mary ann", "900", "0123", "MARY-ANN"]) {
   assert.ok((await customers(query)).some((customer) => customer.id === awkward.id), `Customer token search: ${query}`);
 }
 assert.equal((await customers("a")).some((customer) => customer.id === awkward.id), false, "One-letter search is below minimum");

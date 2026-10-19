@@ -54,7 +54,7 @@ export function customerTokenIdsQuery(query: string, includePhone: boolean): { s
   const match = buildCustomerTokenMatch(query, includePhone);
   if (!match.valid || !match.firstAlias) return { sql: "SELECT id FROM customers WHERE 0", bindings: [], valid: false };
   return {
-    sql: `${match.withClause} SELECT ${match.firstAlias}.customer_id AS id FROM ${match.firstAlias}${match.matchJoins}`,
+    sql: `${match.withClause} SELECT ${match.firstAlias}.customer_id AS id FROM ${match.firstAlias} ${match.matchJoins}`,
     bindings: match.bindings,
     valid: true
   };
