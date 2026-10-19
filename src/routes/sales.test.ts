@@ -65,6 +65,12 @@ describe("sale shop phone2 snapshots", () => {
     expect(snapshotShop(shop, "Biller")).toMatchObject({ phone: "9876543210", phone2: "02212345678", billed_by: "Biller" });
   });
 
+  test("new snapshots reference the immutable logo without copying image bytes", () => {
+    const snapshot = snapshotShop({ ...shop, logo_data_url: "large-image", logo_asset_id: "saved-logo" }, "Biller");
+    expect(snapshot.logo_asset_id).toBe("saved-logo");
+    expect(snapshot).not.toHaveProperty("logo_data_url");
+  });
+
   test("keeps legacy snapshots readable and supplies a nullable phone2 response field", () => {
     const response = responseSale(sale, 0);
     expect(response.shop_snapshot).toMatchObject({ name: "Legacy Shop", paper_format: "A4", phone2: null });

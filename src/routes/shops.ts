@@ -6,6 +6,7 @@ import { auditStatement } from "../lib/audit";
 import { parseJson } from "../lib/http";
 import { getAuthenticatedUser } from "../lib/session";
 import type { Env } from "../types";
+import { saveShopLogoAsset } from "../lib/shop-logo-assets";
 
 interface ShopRow {
   id: string;
@@ -26,6 +27,7 @@ interface ShopRow {
   invoice_prefix: string;
   invoice_format: string;
   logo_data_url: string | null;
+  logo_asset_id: string | null;
   invoice_accent: string | null;
   invoice_header: string | null;
   invoice_footer: string | null;
@@ -61,7 +63,7 @@ function publicShop(row: ShopRow) {
   };
 }
 
-function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
+function shopValues(input: ReturnType<typeof shopInputSchema.parse>, logoAssetId: string | null) {
   return [
     input.name,
     input.legal_name ?? null,
@@ -79,7 +81,7 @@ function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
     input.upi_payee_name ?? null,
     input.invoice_prefix,
     input.invoice_format,
-    input.logo_data_url ?? null,
+    logoAssetId,
     input.invoice_accent ?? null,
     input.invoice_header ?? null,
     input.invoice_footer ?? null,
@@ -91,7 +93,7 @@ function shopValues(input: ReturnType<typeof shopInputSchema.parse>) {
 
 const shopPatchColumns = [
   "name", "legal_name", "address", "city", "state", "state_code", "pincode", "phone", "phone2", "email", "gstin",
-  "tax_inclusive", "upi_vpa", "upi_payee_name", "invoice_prefix", "invoice_format", "logo_data_url",
+  "tax_inclusive", "upi_vpa", "upi_payee_name", "invoice_prefix", "invoice_format",
   "invoice_accent", "invoice_header", "invoice_footer", "invoice_terms", "paper_format", "active"
 ] as const;
 
@@ -106,9 +108,13 @@ export function shopPatchUpdate(patch: ReturnType<typeof shopPatchSchema.parse>)
   return { fields, values };
 }
 
-export function shopPatchStatement(env: Env, id: string, patch: ReturnType<typeof shopPatchSchema.parse>, updatedAt: string, protectLastActive = false) {
+export function shopPatchStatement(env: Env, id: string, patch: ReturnType<typeof shopPatchSchema.parse>, updatedAt: string, protectLastActive = false, logoAssetId: string | null = null) {
   const update = shopPatchUpdate(patch);
   const assignments = update.fields.map((column) => `${column} = ?`);
+  if (patch.logo_data_url !== undefined) {
+    assignments.push("logo_asset_id = ?", "logo_data_url = NULL");
+    update.values.push(logoAssetId);
+  }
   assignments.push("updated_at = ?");
   const guard = protectLastActive && patch.active === false
     ? " AND (active = 0 OR (SELECT COUNT(*) FROM shops WHERE active = 1) > 1)"
@@ -134,7 +140,7 @@ const listShops: Handler<Env> = async (req, res) => {
     ? await req.env.DB.prepare(
         `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
                 gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
-                logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
+                NULL AS logo_data_url, logo_asset_id, invoice_accent, invoice_header, invoice_footer, invoice_terms,
                 paper_format, active, created_at, updated_at
          FROM shops ORDER BY name COLLATE NOCASE LIMIT 200`
       ).all<ShopRow>()
@@ -142,7 +148,7 @@ const listShops: Handler<Env> = async (req, res) => {
         .prepare(
           `SELECT s.id, s.name, s.legal_name, s.address, s.city, s.state, s.state_code, s.pincode, s.phone, s.phone2, s.email,
                   s.gstin, s.tax_inclusive, s.upi_vpa, s.upi_payee_name, s.invoice_prefix, s.invoice_format,
-                  s.logo_data_url, s.invoice_accent, s.invoice_header, s.invoice_footer, s.invoice_terms,
+                  NULL AS logo_data_url, s.logo_asset_id, s.invoice_accent, s.invoice_header, s.invoice_footer, s.invoice_terms,
                   s.paper_format, s.active, s.created_at, s.updated_at
            FROM shops AS s
            INNER JOIN user_shops AS us ON us.shop_id = s.id
@@ -162,6 +168,7 @@ const createShop: Handler<Env> = async (req, res) => {
   const input = await parseJson(req, shopInputSchema);
   const id = crypto.randomUUID();
   const at = new Date().toISOString();
+  const logoAssetId = await saveShopLogoAsset(req.env, input.logo_data_url);
 
   await req.env.DB.batch([
     req.env.DB
@@ -169,11 +176,11 @@ const createShop: Handler<Env> = async (req, res) => {
         `INSERT INTO shops
          (id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
           gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
-          logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
+          logo_asset_id, invoice_accent, invoice_header, invoice_footer, invoice_terms,
           paper_format, active, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(id, ...shopValues(input), at, at),
+      .bind(id, ...shopValues(input, logoAssetId), at, at),
     auditStatement(req.env, {
       userId: user.id,
       shopId: id,
@@ -188,7 +195,7 @@ const createShop: Handler<Env> = async (req, res) => {
   const row = await req.env.DB.prepare(
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
-            logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
+            (SELECT data_url FROM shop_logo_assets WHERE id = shops.logo_asset_id) AS logo_data_url, logo_asset_id, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active, created_at, updated_at
      FROM shops WHERE id = ?`
   ).bind(id).first<ShopRow>();
@@ -202,7 +209,7 @@ export const patchShop: Handler<Env> = async (req, res) => {
   const existing = await req.env.DB.prepare(
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
-            logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
+            (SELECT data_url FROM shop_logo_assets WHERE id = shops.logo_asset_id) AS logo_data_url, logo_asset_id, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active, created_at, updated_at
      FROM shops WHERE id = ?`
   ).bind(parsed.id).first<ShopRow>();
@@ -219,7 +226,8 @@ export const patchShop: Handler<Env> = async (req, res) => {
 
   const at = new Date().toISOString();
   const activeChanged = parsed.active !== undefined && parsed.active !== (existing.active === 1);
-  const updated = await shopPatchStatement(req.env, parsed.id, parsed, at, activeChanged && parsed.active === false).run();
+  const logoAssetId = parsed.logo_data_url === undefined ? existing.logo_asset_id : await saveShopLogoAsset(req.env, parsed.logo_data_url);
+  const updated = await shopPatchStatement(req.env, parsed.id, parsed, at, activeChanged && parsed.active === false, logoAssetId).run();
   if ((updated.meta.changes ?? 0) !== 1) {
     throw new BlazeError(409, "This is the last active shop. Keep one shop active.", { code: "LAST_ACTIVE_SHOP" });
   }
@@ -238,7 +246,7 @@ export const patchShop: Handler<Env> = async (req, res) => {
   const row = await req.env.DB.prepare(
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
-            logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
+            (SELECT data_url FROM shop_logo_assets WHERE id = shops.logo_asset_id) AS logo_data_url, logo_asset_id, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active, created_at, updated_at
      FROM shops WHERE id = ?`
   ).bind(parsed.id).first<ShopRow>();
@@ -291,11 +299,24 @@ const deleteShop: Handler<Env> = async (req, res) => {
   res.json({ ok: true });
 };
 
+const getShop: Handler<Env> = async (req, res) => {
+  const row = await req.env.DB.prepare(
+    `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
+            gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
+            (SELECT data_url FROM shop_logo_assets WHERE id = shops.logo_asset_id) AS logo_data_url,
+            logo_asset_id, invoice_accent, invoice_header, invoice_footer, invoice_terms,
+            paper_format, active, created_at, updated_at FROM shops WHERE id = ?`
+  ).bind(req.params.id).first<ShopRow>();
+  if (!row) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
+  res.json(adminShop(row));
+};
+
 export function shopsRouter(): Router<Env> {
   const router = new Router<Env>();
   router.get("/", requireAuth, listShops);
   router.post("/", requireAuth, requireRole("admin"), createShop);
   router.patch("/", requireAuth, requireRole("admin"), patchShop);
+  router.get("/:id", requireAuth, requireRole("admin"), getShop);
   router.delete("/:id", requireAuth, requireRole("admin"), deleteShop);
   return router;
 }

@@ -312,6 +312,7 @@ export const shopSchema = z.object({
   invoice_prefix: z.string(),
   invoice_format: z.string(),
   logo_data_url: z.string().nullable(),
+  logo_asset_id: z.string().nullable().optional(),
   invoice_accent: z.string().nullable(),
   invoice_header: z.string().nullable(),
   invoice_footer: z.string().nullable(),
