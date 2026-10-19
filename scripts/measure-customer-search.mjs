@@ -58,5 +58,31 @@ const result = {
   },
   method: "Approximate rows are table/index rows examined at the 50k/20k fixture scale, not Cloudflare D1 meta.rows_read. Plans are SQLite EXPLAIN QUERY PLAN from the supplied local DB."
 };
+if (db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'customer_search_tokens'").get()) {
+  const tokenName = `WITH name_match AS (
+    SELECT customer_id FROM customer_search_tokens
+    WHERE kind = 'name' AND token >= 'family' AND token < 'family' || char(0xFFFF)
+    GROUP BY customer_id
+  ) SELECT c.id FROM customers AS c INNER JOIN name_match ON name_match.customer_id = c.id
+    ORDER BY c.created_at DESC, c.id DESC LIMIT 26`;
+  const tokenPhone = `WITH phone_match AS (
+    SELECT customer_id FROM customer_search_tokens
+    WHERE (kind = 'phone' OR kind = 'phone_last4') AND token >= '0123' AND token < '0123' || char(0xFFFF)
+    GROUP BY customer_id
+  ) SELECT c.id FROM customers AS c INNER JOIN phone_match ON phone_match.customer_id = c.id LIMIT 20`;
+  result.after0008 = {
+    customerNamePrefix: { plan: plan(tokenName), approximateTokenRows: count("SELECT COUNT(*) AS count FROM customer_search_tokens WHERE kind = 'name' AND token >= 'family' AND token < 'family' || char(0xFFFF)"), returnedCustomers: count("SELECT COUNT(*) AS count FROM (" + tokenName + ")") },
+    customerPhoneLast4: { plan: plan(tokenPhone), approximateTokenRows: count("SELECT COUNT(*) AS count FROM customer_search_tokens WHERE (kind = 'phone' OR kind = 'phone_last4') AND token >= '0123' AND token < '0123' || char(0xFFFF)"), returnedCustomers: count("SELECT COUNT(*) AS count FROM (" + tokenPhone + ")") },
+    salesPageNameLookup: { plan: plan(`WITH name_match AS (
+      SELECT customer_id FROM customer_search_tokens
+      WHERE kind = 'name' AND token >= 'family' AND token < 'family' || char(0xFFFF)
+      GROUP BY customer_id
+    ) SELECT s.id FROM sales AS s INDEXED BY idx_sales_customer
+      WHERE s.shop_id = ? AND s.customer_id IN (SELECT customer_id FROM name_match)
+      ORDER BY s.created_at DESC, s.id DESC LIMIT 26`, [shop]), approximateSaleMatches: count("SELECT COUNT(*) AS count FROM sales AS s WHERE s.shop_id = ? AND s.customer_id IN (SELECT customer_id FROM customer_search_tokens WHERE kind = 'name' AND token >= 'family' AND token < 'family' || char(0xFFFF))", shop) },
+    acceptance: "No customer-table SCAN; token primary-key range SEARCH; rows are token-range matches plus customer join/order work."
+  };
+  result.phase = "before-and-after-0008";
+}
 console.log(JSON.stringify(result, null, 2));
 db.close();

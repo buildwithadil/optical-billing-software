@@ -13,6 +13,7 @@ import { TARGET_SALES, FixtureError, check, generatePreLogoFixture, inspectDatas
 const result = { ok: false, generatedSources: [], profiles: [] };
 let stage = "configuration", outputDirectory, runId;
 const migration = readFileSync(new URL("../migrations/0007_logo_assets.sql", import.meta.url), "utf8");
+const customerSearchMigration = readFileSync(new URL("../migrations/0008_customer_search.sql", import.meta.url), "utf8");
 function reserveFile(name) {
   const path = join(outputDirectory, name);
   // Exclusive creation prevents overwrites, including on reruns in the same directory.
@@ -53,7 +54,7 @@ function main() {
   check(sourceArgs.length === 0 && !explicitCopy || sourceArgs.length === 3, "Supply no sources, or three synthetic pre-0007 source paths");
   result.mode = sourceArgs.length ? "copy-from-synthetic-sources" : "generate-from-tracked-migrations";
   result.runtime = { node: process.version, platform: process.platform, arch: process.arch };
-  result.provenance = { pre0007: fixtureProvenance, postFixMigrationSha256: createHash("sha256").update(migration).digest("hex") };
+  result.provenance = { pre0007: fixtureProvenance, postFixMigrationSha256: createHash("sha256").update(migration).digest("hex"), customerSearchMigrationSha256: createHash("sha256").update(customerSearchMigration).digest("hex") };
   runId = randomUUID();
   const sources = [];
   if (sourceArgs.length) {
@@ -116,10 +117,12 @@ function main() {
             updateSnapshot.run(assets[shopIndex].id, shop.id);
           }
           if (sourceArgs.length) relinkSyntheticCustomers(db);
+          db.exec(customerSearchMigration);
           db.exec("COMMIT");
         } catch (error) { db.exec("ROLLBACK"); throw error; }
         db.exec("VACUUM");
         const dataset = inspectDataset(db, { expectedSales: TARGET_SALES[index], strict: !sourceArgs.length, postLogo: true });
+        check(db.prepare("SELECT COUNT(*) AS n FROM customer_search_tokens").get().n > 0, "Customer search token backfill must be populated");
         const pageSize = db.prepare("PRAGMA page_size").get().page_size;
         const pageCount = db.prepare("PRAGMA page_count").get().page_count;
         const freelistPages = db.prepare("PRAGMA freelist_count").get().freelist_count;
@@ -147,7 +150,7 @@ function main() {
       estimatedYearsTo5GB: [50, 150, 300, 600].map((daily) => ({ dailySales: daily, years: (5000000000 - baseline) / (365 * daily * slope) })) });
   }
   result.method = {
-    dataset: "MEASURED full compacted synthetic SQLite datasets, including all related rows, shared assets, schema, and every index from migrations 0001-0007. Default sources are built solely from tracked migrations 0001-0006 plus scripts/seed.sql, without API/auth/server or previous capacity files.",
+    dataset: "MEASURED full compacted synthetic SQLite datasets, including all related rows, shared assets, search tokens, schema, and every index from migrations 0001-0008. Default sources are built solely from tracked migrations 0001-0006 plus scripts/dev-only/seed.sql, without API/auth/server or previous capacity files.",
     defaultDistribution: "Exactly 1000/10000/50000 sales; 2 shops; 40% as many customers; 20 family customers each with 20 sales, others evenly spread; 2 items/sale; one valid prescription per Rx-bearing sale (60%); 1.4 payments/sale (60% full, 40% advance+balance); 2 audit rows/sale; all sales reference seven brand logos; full shop/customer snapshot metadata.",
     copyMode: "Optional three pre-0007 SYNTHETIC sources opened read-only and VACUUM-copied. Only copies have synthetic customer/Rx links, customer snapshots, paid caches and invoice counters normalized. Related row counts retained; source counts may include prior API fixture rows beyond nominal scales.",
     logoReplacement: "Only hypothetical NEW-invoice synthetic snapshots are rewritten to references. Two distinct real 300px PNGs per profile are shared across shops. Migration-created placeholder assets are retained. Real/production invoices are out of scope.",

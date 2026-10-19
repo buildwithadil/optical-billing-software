@@ -80,6 +80,49 @@ npx --no-install wrangler secret delete SETUP_TOKEN
 - **Restore rehearsal:** restore a full dump into a separate empty recovery D1 database with `npx --no-install wrangler d1 execute <recovery-database> --remote --file=<private-dump.sql>`; do not apply application migrations before importing a full dump. Compare counts, foreign keys, invoice counters, snapshots, and money totals, then revoke restored sessions.
 - **Lost admin:** there is no public reset endpoint. Do not improvise production SQL or reuse a setup token. Escalate to the authorized owner, preserve a private backup/audit trail, and use the Cloudflare-controlled recovery procedure for the account.
 
+## Measure on a staging Worker
+
+`DEBUG_D1_META` is off by default and is not in `wrangler.toml`. When it is exactly `1`, only an authenticated admin receives `X-D1-Rows-Read` and `X-D1-Rows-Written`; shopkeepers and normal requests do not expose these headers. Never enable this on a public production Worker.
+
+1. Create a **separate staging Worker and separate staging D1 database** in the Cloudflare dashboard or with Wrangler. Confirm both names/IDs before continuing.
+2. Apply migrations to **STAGING only**, deploy the current checkout to the staging Worker, and pass the flag for that deployment without changing `wrangler.toml`:
+
+   ```sh
+   npx --no-install wrangler d1 migrations apply <STAGING_DB> --remote
+   npx --no-install wrangler deploy --name <STAGING_WORKER> --var DEBUG_D1_META:1
+   ```
+
+3. Load synthetic data into the staging database only. Do not run the local `scripts/dev-only/` fixtures against production; use an owner-approved staging-only loader and verify the D1 database ID first.
+4. Run the allow-listed probe against the staging Worker. The URL host must appear exactly in `D1_MEASURE_ALLOWED_HOSTS`; the script refuses every other host and never prints credentials:
+
+   ```sh
+   D1_MEASURE_URL=https://<STAGING_WORKER>.<ACCOUNT_SUBDOMAIN>.workers.dev \
+   D1_MEASURE_ALLOWED_HOSTS=<STAGING_WORKER>.<ACCOUNT_SUBDOMAIN>.workers.dev \
+   D1_MEASURE_USERNAME=<synthetic-admin> \
+   D1_MEASURE_PASSWORD=<synthetic-admin-password> \
+   D1_MEASURE_SHOP_ID=<staging-shop-id> \
+   node scripts/measure-d1-search.mjs
+   ```
+
+Record the returned headers and Cloudflare request/CPU/D1 analytics privately. Do not use a remote database from local readiness commands. Disable/delete the staging resources or remove the debug deployment after measurement.
+
+## Recover a lost admin password
+
+Use the same PBKDF2-SHA-256 settings as the app; the utility does not access any database and does not echo the password:
+
+```sh
+node scripts/make-password-hash.mjs
+```
+
+Type the password when prompted. In the Cloudflare dashboard D1 console, after confirming the database and username, run the generated value as a bound/quoted SQL literal:
+
+```sql
+UPDATE users SET password_hash = '<PASTE_GENERATED_HASH>' WHERE username = '<ADMIN_USERNAME>';
+DELETE FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = '<ADMIN_USERNAME>');
+```
+
+Use this only with authorized owner access, retain a private audit record, and keep two separate admin accounts so one can recover the other. Never commit the hash/password or use an unverified database target.
+
 ## Scope and safety
 
 Read [`docs/AGENT.md`](docs/AGENT.md) before changing schema or routes. The application does not provide inventory, payment-gateway confirmation, customer login, multi-currency, or server-side PDF generation. Review [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) and [`docs/CAPACITY.md`](docs/CAPACITY.md) for the evidence, open owner checks, and local capacity limits.

@@ -103,32 +103,45 @@ The request budget has a simple upper bound of `100,000 requests/day ÷ 35 reque
 
 The 7.4 write estimate is `1 sale + 2 average items + 1.4 payments + 2 audit rows + 1 invoice-counter UPDATE`. It excludes login/session churn and retries. The local emulator exposed only query duration, not D1 `rows_read`, `rows_written`, or `size_after`; therefore no exact D1 rows-read sales/day claim is made.
 
+### Customer-search rows-read model — MEASURED plan, ESTIMATED daily quota impact
+
+Before 0008, one customer name/phone search examined approximately **20,000 customer rows** at the 50,000-sale/20,000-customer scale. Assuming one such search per bill, the customer-search portion alone was approximately **1,000,000 rows/day at 50 bills/day** and **3,000,000 rows/day at 150 bills/day**. This is a local plan-based estimate, not Cloudflare `meta.rows_read`.
+
+After 0008, the same valid synthetic workload measured a `family` name prefix as a primary-key token range with **20 token rows and 20 customer joins**, and the `0123` last-four query as **2 token rows and 2 customer joins**. For a conservative 20-match name query, the customer-search portion models about **40 logical token/customer rows per search**: **2,000/day at 50 bills/day** and **6,000/day at 150 bills/day**, before the bounded sales result rows. If the bounded 26-row sales page is included, add at most about **1,300 / 3,900** result rows/day. These values are **ESTIMATED**, because D1 row accounting can differ from SQLite plan-node counts and depends on the actual query mix.
+
+| Bills/day | Before 0008 customer-search rows/day | After 0008 token+customer rows/day, 20-match model | After 0008 + max 26 sales rows/search | Share of 5M D1 read quota, before / modeled after |
+|---:|---:|---:|---:|---:|
+| 50 | 1,000,000 | 2,000 | 3,300 | 20% / 0.066% |
+| 150 | 3,000,000 | 6,000 | 9,900 | 60% / 0.198% |
+
+The broadest prefixes can match many more tokens, and authentication, reports, picker retries, pagination, payments and other endpoints consume the same account quota. Use `DEBUG_D1_META=1` on a separate staging Worker and `scripts/measure-d1-search.mjs` with an explicit host allow-list to replace this model with real headers. No production D1 metadata was collected.
+
 ### ESTIMATED: years to the 5 GB storage limit
 
-The previous 79.0/26.3/13.2/6.6-year table used a tiny inline logo and an incomplete synthetic fixture. **Do not use it to justify inline real logos.** The current projection uses the newly generated, relationally valid full datasets and real shared images measured below: **5,047.5008 incremental bytes/sale**, with an 18 MB baseline floor.
+The previous 79.0/26.3/13.2/6.6-year table used a tiny inline logo and an incomplete synthetic fixture. **Do not use it to justify inline real logos.** The current projection uses the newly generated, relationally valid full datasets with 0008 search tokens and real shared images measured below: **5,385.0112 incremental bytes/sale**, with an 18 MB baseline floor.
 
 | Sales/day | Estimated years, ~40 KiB shared shop logos | Estimated years, ~150 KiB shared shop logos |
 |---:|---:|---:|
-| 50 | 54.1 | 54.1 |
-| 150 | 18.0 | 18.0 |
-| 300 | 9.0 | 9.0 |
-| 600 | 4.5 | 4.5 |
+| 50 | 50.7 | 50.7 |
+| 150 | 16.9 | 16.9 |
+| 300 | 8.4 | 8.4 |
+| 600 | 4.2 | 4.2 |
 
-Formula: `(5,000,000,000 - 18,000,000) / (5,047.5008 × sales/day × 365)`. Both profiles have the same incremental slope: image growth is a fixed shared-asset cost, not a per-sale cost. The 18 MB baseline floor covers the small fixed difference in both profiles. These remain storage-only extrapolations; more items/Rx versions/payments/audits, longer text, new logo revisions, retained legacy inline invoices, churn/WAL/fragmentation and D1 accounting change the result. No request/read/write/CPU headroom is implied.
+Formula: `(5,000,000,000 - 18,000,000) / (5,385.0112 × sales/day × 365)`. Both profiles have the same incremental slope: image growth is a fixed shared-asset cost, not a per-sale cost. The 18 MB baseline floor covers the small fixed difference in both profiles. These remain storage-only extrapolations; more items/Rx versions/payments/audits, longer text, new logo revisions, retained legacy inline invoices, churn/WAL/fragmentation and D1 accounting change the result. No request/read/write/CPU headroom is implied.
 
 ### MEASURED: reproducible logo-assets full-dataset rerun
 
-`scripts/capacity-logo-storage.mjs` now builds its sources from tracked migrations 0001–0006 and `scripts/seed.sql`, then applies 0007 to **synthetic copies** and models NEW invoices with asset references. It does not require an untracked database or change real/legacy invoices. Every scale has two equally used shops, customers at 40% of sales, 20 family customers with exactly 20 sales each, two items/sale, a distinct matching prescription on 60% of sales, 1.4 payments/sale, two audit rows/sale, seven distinct ~24 KiB brand images referenced per sale, and full shop/customer metadata. All invoices in this storage workload are fully paid.
+`scripts/capacity-logo-storage.mjs` now builds its sources from tracked migrations 0001–0006 and `scripts/dev-only/seed.sql`, then applies 0007 and 0008 to **synthetic copies** and models NEW invoices with asset references and search tokens. It does not require an untracked database or change real/legacy invoices. Every scale has two equally used shops, customers at 40% of sales, 20 family customers with exactly 20 sales each, two items/sale, a distinct matching prescription on 60% of sales, 1.4 payments/sale, two audit rows/sale, seven distinct ~24 KiB brand images referenced per sale, and full shop/customer metadata. All invoices in this storage workload are fully paid.
 
 | Sales | Customers | Rx rows | Items | Payments | Audit rows | Compacted bytes, ~40 KiB logos | Compacted bytes, ~150 KiB logos |
 |---:|---:|---:|---:|---:|---:|---:|---:|
-| 1,000 | 400 | 600 | 2,000 | 1,400 | 2,000 | 5,681,152 | 5,976,064 |
-| 10,000 | 4,000 | 6,000 | 20,000 | 14,000 | 20,000 | 50,999,296 | 51,294,208 |
-| 50,000 | 20,000 | 30,000 | 100,000 | 70,000 | 100,000 | 252,899,328 | 253,194,240 |
+| 1,000 | 400 | 600 | 2,000 | 1,400 | 2,000 | 6,033,408 | 6,328,320 |
+| 10,000 | 4,000 | 6,000 | 20,000 | 14,000 | 20,000 | 54,349,824 | 54,644,736 |
+| 50,000 | 20,000 | 30,000 | 100,000 | 70,000 | 100,000 | 269,750,272 | 270,045,184 |
 
-Post-fix shop snapshots average **831 bytes** in this fuller fixture, regardless of image size. The two distinct real PNGs in each profile are 40,959/40,704 bytes or 153,600/153,344 bytes. Moving both shared images from ~40 to ~150 KiB costs **294,912 fixed allocated bytes** at every dataset size. All schema/index/related-row costs are included; `VACUUM` leaves zero freelist pages and main-file length equals `page_count × page_size`. All sources and post-fix copies pass integrity/FK checks, payment-cache reconciliation, customer/Rx pairing, brand/asset references, item totals, gap-free counters and expected distributions.
+Post-fix shop snapshots average **831 bytes** in this fuller fixture, regardless of image size. The two distinct real PNGs in each profile are 40,959/40,704 bytes or 153,600/153,344 bytes. Moving both shared images from ~40 to ~150 KiB costs **294,912 fixed allocated bytes** at every dataset size. 0008's token table adds the measured search-index storage; all schema/index/related-row costs are included. `VACUUM` leaves zero freelist pages and main-file length equals `page_count × page_size`. All sources and post-fix copies pass integrity/FK checks, payment-cache reconciliation, customer/Rx pairing, brand/asset references, item totals, gap-free counters, token backfill and expected distributions.
 
-This rebuild also found **352 and 8,992 dangling FK references** in the historical 1k/10k synthetic inputs (none in the 50k input). Those earlier timing observations remain historical, not evidence from a relationally valid realistic workload. The new generator removes that dependency and creates clean fixtures from scratch. Its larger unique-Rx/full-metadata workload explains why the current projection is more conservative than the previous ~3,457-byte slope; the difference is not logo duplication returning.
+This rebuild also found **352 and 8,992 dangling FK references** in the historical 1k/10k synthetic inputs (none in the 50k input). Those earlier timing observations remain historical, not evidence from a relationally valid realistic workload. The new generator removes that dependency and creates clean fixtures from scratch. Its larger unique-Rx/full-metadata workload plus customer-search tokens explains why the current projection is more conservative than the previous ~3,457-byte slope; the difference is not logo duplication returning.
 
 Reproduce with Node 26, an existing private directory outside the repository, and no server/account/credentials:
 
