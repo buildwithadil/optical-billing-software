@@ -163,6 +163,12 @@ interface SaleListRow extends SaleRow {
   paid_paise: number;
 }
 
+interface SaleListBaseRow extends SaleRow {
+  shop_name: string;
+  customer_name: string;
+  customer_phone: string;
+}
+
 function encodeCursor(createdAt: string, id: string): string {
   return btoa(JSON.stringify({ created_at: createdAt, id })).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
 }
@@ -180,6 +186,16 @@ function decodeCursor(value: string): { created_at: string; id: string } {
 
 function escapeLike(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_");
+}
+
+async function matchingCustomerIds(env: Env, query: string, includePhone: boolean): Promise<string[]> {
+  const search = `%${escapeLike(query)}%`;
+  const sql = includePhone
+    ? "SELECT id FROM customers WHERE name LIKE ? COLLATE NOCASE ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' LIMIT 5000"
+    : "SELECT id FROM customers WHERE name LIKE ? COLLATE NOCASE ESCAPE '\\' LIMIT 5000";
+  const bindings = includePhone ? [search, search] : [search];
+  const rows = await env.DB.prepare(sql).bind(...bindings).all<{ id: string }>();
+  return rows.results.map((row) => row.id);
 }
 
 interface DateBoundary {
@@ -652,45 +668,94 @@ const listSales: Handler<Env> = async (req, res) => {
   const cursor = parsed.cursor ? decodeCursor(parsed.cursor) : null;
   const limit = parsed.limit ?? 25;
   const amount = limit + 1;
-  const rows = await req.env.DB
-    .prepare(
-      `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
-              s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
-              s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
-              s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
-              s.cancelled_by, s.cancelled_at, s.cancel_reason,
-              sh.name AS shop_name, c.name AS customer_name, c.phone AS customer_phone,
-              COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END), 0) AS paid_paise
-       FROM sales AS s
+  const clauses: string[] = [];
+  const bindings: unknown[] = [];
+  if (shopId) {
+    clauses.push("s.shop_id = ?");
+    bindings.push(shopId);
+  }
+  if (actor.role !== "admin") {
+    clauses.push("EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id)");
+    bindings.push(actor.id);
+  }
+  if (status) {
+    clauses.push("s.status = ?");
+    bindings.push(status);
+  }
+  if (from) {
+    clauses.push("s.created_at >= ?");
+    bindings.push(from.value);
+  }
+  if (to) {
+    clauses.push(to.operator === "<" ? "s.created_at < ?" : "s.created_at <= ?");
+    bindings.push(to.value);
+  }
+
+  if (searchMode === "digits") {
+    const sequence = Number.parseInt(searchTerm, 10);
+    const customerIds = searchScope === "name_phone_invoice" ? await matchingCustomerIds(req.env, searchTerm, true) : [];
+    const searchParts = ["s.seq = ?"];
+    const searchBindings: unknown[] = [sequence];
+    if (customerIds.length) {
+      searchParts.push("s.customer_id IN (SELECT value FROM json_each(?))");
+      searchBindings.push(JSON.stringify(customerIds));
+    }
+    clauses.push(`(${searchParts.join(" OR ")})`);
+    bindings.push(...searchBindings);
+  } else if (searchMode === "text") {
+    const customerIds = await matchingCustomerIds(req.env, searchTerm, false);
+    const searchParts: string[] = [];
+    const searchBindings: unknown[] = [];
+    if (/[A-Za-z/]/u.test(searchTerm)) {
+      searchParts.push("s.invoice_no LIKE ? ESCAPE '\\'");
+      searchBindings.push(`%${escapeLike(searchTerm)}%`);
+    }
+    if (customerIds.length) {
+      searchParts.push("s.customer_id IN (SELECT value FROM json_each(?))");
+      searchBindings.push(JSON.stringify(customerIds));
+    }
+    clauses.push(searchParts.length ? `(${searchParts.join(" OR ")})` : "0");
+    bindings.push(...searchBindings);
+  }
+  if (cursor) {
+    clauses.push("(s.created_at < ? OR (s.created_at = ? AND s.id < ?))");
+    bindings.push(cursor.created_at, cursor.created_at, cursor.id);
+  }
+  const rows = await req.env.DB.prepare(
+    `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
+            s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
+            s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
+            s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
+            s.cancelled_by, s.cancelled_at, s.cancel_reason,
+            sh.name AS shop_name, c.name AS customer_name, c.phone AS customer_phone
+       FROM (
+         SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
+                s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
+                s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
+                s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
+                s.cancelled_by, s.cancelled_at, s.cancel_reason
+           FROM sales AS s${searchMode === "digits" && shopId && searchScope === "name_invoice" ? " INDEXED BY idx_sales_shop_seq" : ""}
+          WHERE ${clauses.length ? clauses.join(" AND ") : "1 = 1"}
+          ORDER BY s.created_at DESC, s.id DESC
+          LIMIT ?
+       ) AS s
        INNER JOIN shops AS sh ON sh.id = s.shop_id
        INNER JOIN customers AS c ON c.id = s.customer_id
-       LEFT JOIN payments AS p ON p.sale_id = s.id
-        WHERE (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
-          AND (? IS NULL OR s.shop_id = ?)
-          AND (? IS NULL OR s.status = ?)
-          AND (? IS NULL OR s.created_at >= ?)
-          AND (? IS NULL OR (? = 1 AND s.created_at < ?) OR (? = 0 AND s.created_at <= ?))
-           AND (? = 0 OR (? = 1 AND (s.invoice_no LIKE ? ESCAPE '\\' OR (? = 0 AND c.phone LIKE ? ESCAPE '\\'))) OR (? = 2 AND (s.invoice_no LIKE ? ESCAPE '\\' OR c.name LIKE ? COLLATE NOCASE ESCAPE '\\')))
-          AND (? IS NULL OR s.created_at < ? OR (s.created_at = ? AND s.id < ?))
-       GROUP BY s.id, sh.name, c.name, c.phone
-       ORDER BY s.created_at DESC, s.id DESC
-       LIMIT ?`
-    )
-    .bind(
-      actor.role === "admin" ? 1 : 0, actor.id,
-      shopId, shopId, status, status, from?.value ?? null, from?.value ?? null,
-       to?.value ?? null, to?.operator === "<" ? 1 : 0, to?.value ?? null, to?.operator === "<" ? 1 : 0, to?.value ?? null,
-       searchMode === "none" ? 0 : searchMode === "digits" ? 1 : 2,
-       searchMode === "none" ? 0 : searchMode === "digits" ? 1 : 2,
-       `%${escapeLike(searchTerm)}%`, searchScope === "name_phone_invoice" ? 0 : 1, `%${escapeLike(searchTerm)}%`,
-       searchMode === "text" ? 2 : 0,
-       `%${escapeLike(searchTerm)}%`, `%${escapeLike(searchTerm)}%`,
-      cursor?.created_at ?? null, cursor?.created_at ?? null, cursor?.created_at ?? null, cursor?.id ?? null,
-      amount
-    )
-    .all<SaleListRow>();
+      ORDER BY s.created_at DESC, s.id DESC`
+  ).bind(...bindings, amount).all<SaleListBaseRow>();
   const hasNext = rows.results.length > limit;
-  const page = hasNext ? rows.results.slice(0, limit) : rows.results;
+  const basePage = hasNext ? rows.results.slice(0, limit) : rows.results;
+  const paymentBySale = new Map<string, number>();
+  if (basePage.length) {
+    const paymentRows = await req.env.DB.prepare(
+      `SELECT sale_id, COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END), 0) AS paid_paise
+         FROM payments
+        WHERE sale_id IN (SELECT value FROM json_each(?))
+        GROUP BY sale_id`
+    ).bind(JSON.stringify(basePage.map((row) => row.id))).all<{ sale_id: string; paid_paise: number }>();
+    for (const row of paymentRows.results) paymentBySale.set(row.sale_id, row.paid_paise);
+  }
+  const page = basePage.map((row) => ({ ...row, paid_paise: paymentBySale.get(row.id) ?? 0 })) satisfies SaleListRow[];
   const last = page.at(-1);
   res.json({
     sales: page.map(responseSaleList),

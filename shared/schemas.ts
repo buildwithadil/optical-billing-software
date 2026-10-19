@@ -545,7 +545,8 @@ export const customerDetailSchema = z.object({
     created_at: z.string()
   })),
   prescriptions: z.array(prescriptionResponseSchema),
-  dues_paise: z.number().int()
+  dues_paise: z.number().int(),
+  next_cursor: z.string().nullable().optional()
 });
 
 export const saleDiscountSchema = z.union([
