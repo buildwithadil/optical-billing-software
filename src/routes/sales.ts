@@ -11,6 +11,7 @@ import { getAuthenticatedUser } from "../lib/session";
 import { parseJson, parseQuery } from "../lib/http";
 import type { Env } from "../types";
 import { salesSearchMode } from "./sales-search";
+import { resolveShopLogo } from "../lib/shop-logo-assets";
 
 interface ShopSaleRow {
   id: string;
@@ -31,6 +32,7 @@ interface ShopSaleRow {
   invoice_prefix: string;
   invoice_format: string;
   logo_data_url: string | null;
+  logo_asset_id?: string | null;
   invoice_accent: string | null;
   invoice_header: string | null;
   invoice_footer: string | null;
@@ -257,7 +259,7 @@ export function snapshotShop(shop: ShopSaleRow, billedBy: string) {
     upi_payee_name: shop.upi_payee_name,
     invoice_prefix: shop.invoice_prefix,
     invoice_format: shop.invoice_format,
-    logo_data_url: shop.logo_data_url,
+    logo_asset_id: shop.logo_asset_id ?? null,
     invoice_accent: shop.invoice_accent,
     invoice_header: shop.invoice_header,
     invoice_footer: shop.invoice_footer,
@@ -402,9 +404,11 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
         FROM prescriptions WHERE id = ? AND customer_id = ?`
      ).bind(sale.prescription_id, sale.customer_id)
   ]);
-   const current = summary.results[0] as unknown as SaleRow & { paid_paise: number; created_by_name: string | null };
+  const current = summary.results[0] as unknown as SaleRow & { paid_paise: number; created_by_name: string | null };
+  const shopLogoDataUrl = await resolveShopLogo(env, parseJsonObject(current.shop_snapshot));
   return {
      ...responseSale(current, current.paid_paise, current.created_by_name ?? null),
+     shop_logo_data_url: shopLogoDataUrl,
      items: items.results.map((row) => responseSaleItem(row as unknown as SaleItemRow)),
     payments: payments.results,
     prescription: (prescription.results[0] as PrescriptionSaleRow | undefined) ?? null
@@ -458,7 +462,7 @@ const createSale: Handler<Env> = async (req, res) => {
   const shop = await req.env.DB.prepare(
     `SELECT id, name, legal_name, address, city, state, state_code, pincode, phone, phone2, email,
             gstin, tax_inclusive, upi_vpa, upi_payee_name, invoice_prefix, invoice_format,
-            logo_data_url, invoice_accent, invoice_header, invoice_footer, invoice_terms,
+            logo_data_url, logo_asset_id, invoice_accent, invoice_header, invoice_footer, invoice_terms,
             paper_format, active
      FROM shops WHERE id = ? AND active = 1`
   ).bind(input.shop_id).first<ShopSaleRow>();
@@ -729,7 +733,7 @@ const listSales: Handler<Env> = async (req, res) => {
             s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
             s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
             s.paid_paise,
-            s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
+            s.notes, s.created_by, s.created_at,
             s.cancelled_by, s.cancelled_at, s.cancel_reason,
             sh.name AS shop_name, c.name AS customer_name, c.phone AS customer_phone
        FROM (
@@ -737,8 +741,8 @@ const listSales: Handler<Env> = async (req, res) => {
                  s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
                  s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
                  s.paid_paise,
-                 s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
-                s.cancelled_by, s.cancelled_at, s.cancel_reason
+                 s.notes, s.created_by, s.created_at,
+                 s.cancelled_by, s.cancelled_at, s.cancel_reason
            FROM sales AS s${searchMode === "digits" && shopId && searchScope === "name_invoice" ? " INDEXED BY idx_sales_shop_seq" : ""}
           WHERE ${clauses.length ? clauses.join(" AND ") : "1 = 1"}
           ORDER BY s.created_at DESC, s.id DESC

@@ -369,7 +369,19 @@ describe("branding and logos", () => {
     expect(schemas.imageDataUrlSchema.safeParse(image).success).toBe(true);
     expect(schemas.imageDataUrlSchema.safeParse(`${image}AAAA`).success).toBe(false);
     expect(schemas.shopInputSchema.safeParse({ ...shop, logo_data_url: image }).success).toBe(true);
-    expect(schemas.shopInputSchema.safeParse({ ...shop, logo_data_url: `${image}AAAA` }).success).toBe(false);
+    expect(schemas.shopInputSchema.safeParse({ ...shop, logo_data_url: `${image}AAAA` }).success).toBe(true);
+  });
+
+  test("caps shop logos at 150 KiB decoded bytes without changing theme or brand limits", () => {
+    const header = "data:image/png;base64,";
+    const boundary = header + "AAAA".repeat(schemas.MAX_SHOP_LOGO_BYTES / 3);
+    expect(schemas.shopInputSchema.safeParse({ ...shop, logo_data_url: boundary }).success).toBe(true);
+    for (const suffix of ["AA==", "AAA=", "AAAA"]) {
+      expect(schemas.shopLogoDataUrlSchema.safeParse(boundary + suffix).success).toBe(false);
+    }
+    expect(schemas.imageDataUrlSchema.safeParse(boundary).success).toBe(false);
+    expect(schemas.brandLogoDataUrlSchema.safeParse(boundary).success).toBe(false);
+    rejects(schemas.shopLogoDataUrlSchema, ["data:image/png;base64,", "data:image/png;base64,A", "data:image/svg+xml;base64,AAAA"]);
   });
 });
 

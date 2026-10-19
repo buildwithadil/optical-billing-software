@@ -13,6 +13,7 @@ import { auditQuerySchema, catalogNameSchema, createUserResetPasswordSchema, ima
 import { createUserFormSchema, userEditFormSchema } from "../lib/form-schemas";
 import { diffFormValues } from "../lib/form-validation";
 import { cacheBrandLogos, loadBrandLogos, resizeBrandLogo } from "../lib/brand-logos";
+import { resizeShopLogo } from "../lib/shop-logo-image";
 
 type SettingsSection = "home" | "shops" | "users" | "categories" | "branding" | "data";
 const sections: Array<{ id: Exclude<SettingsSection, "home">; label: string; path: string }> = [
@@ -48,10 +49,17 @@ async function resizeLogo(file: File): Promise<string> {
   } finally { URL.revokeObjectURL(source); }
 }
 
-function LogoPicker({ value, onChange, onBusyChange }: { value: string | null | undefined; onChange: (value: string | null) => void; onBusyChange: (busy: boolean) => void }) {
+function LogoPicker({ value, onChange, onBusyChange, kind = "shop" }: { value: string | null | undefined; onChange: (value: string | null) => void; onBusyChange: (busy: boolean) => void; kind?: "shop" | "theme" }) {
+  const toast = useToast();
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  async function select(event: ChangeEvent<HTMLInputElement>) { const file = event.target.files?.[0]; event.target.value = ""; if (!file) return; setBusy(true); onBusyChange(true); setError(null); try { onChange(await resizeLogo(file)); } catch (caught) { setError(caught instanceof Error ? caught.message : "Unable to read this image"); } finally { setBusy(false); onBusyChange(false); } }
-  return <div className="flex flex-wrap items-center gap-4"><div className="flex h-16 w-16 items-center justify-center overflow-hidden border border-rule bg-bg">{value ? <img className="max-h-full max-w-full object-contain" src={value} alt="Selected logo" /> : <span className="text-xs text-muted">No logo</span>}</div><div><FileInput accept="image/png,image/jpeg,image/webp" onChange={(event) => void select(event)} disabled={busy}>{busy ? "Resizing…" : "Choose logo"}</FileInput>{value ? <Button className="ml-2" size="inline" variant="link" type="button" onClick={() => onChange(null)}>Remove</Button> : null}{error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}</div></div>;
+  async function select(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]; event.target.value = ""; if (!file) return;
+    setBusy(true); onBusyChange(true); setError(null);
+    try { onChange(await (kind === "shop" ? resizeShopLogo(file) : resizeLogo(file))); }
+    catch (caught) { const message = caught instanceof Error ? caught.message : "Unable to read this image"; setError(message); if (kind === "shop") toast.show(message); }
+    finally { setBusy(false); onBusyChange(false); }
+  }
+  return <div className="flex flex-wrap items-center gap-4"><div className="flex h-16 w-16 items-center justify-center overflow-hidden border border-rule bg-bg">{value ? <img className="max-h-full max-w-full object-contain" src={value} alt="Selected logo" /> : <span className="text-xs text-muted">No logo</span>}</div><div><FileInput accept="image/png,image/jpeg,image/webp" onChange={(event) => void select(event)} disabled={busy}>{busy ? "Resizing…" : "Choose logo"}</FileInput>{value ? <Button className="ml-2" size="inline" variant="link" type="button" disabled={busy} onClick={() => { setError(null); onChange(null); }}>Remove</Button> : null}{error ? <p className="mt-2 text-xs text-danger" role="alert">{error}</p> : null}</div></div>;
 }
 
 function Group({ title, children, open = false }: { title: string; children: ReactNode; open?: boolean }) {
@@ -83,13 +91,29 @@ function ShopsSection({ shops, onChange, notify, onDirtyChange }: { shops: Shop[
   const changes = diffFormValues(baseline, draft);
   const validation = useSchemaForm(isNew ? shopInputSchema : shopPatchSchema, isNew ? draft : { id: selectedId, ...changes });
   const [logoBusy, setLogoBusy] = useState(false);
-  useEffect(() => { if (!dirty) { const next = shopDraft(selected); setDraft(next); setBaseline(next); } }, [selectedId, shops]);
+  useEffect(() => {
+    let cancelled = false;
+    setLogoBusy(false);
+    if (!dirty) { const next = shopDraft(selected); setDraft(next); setBaseline(next); }
+    if (!dirty && selected?.logo_asset_id && !selected.logo_data_url) {
+      setLogoBusy(true);
+      void apiRequest<unknown>(`/api/shops/${selected.id}`).then((value) => {
+        const detail = shopSchema.parse(value);
+        if (!cancelled) {
+          setDraft((current) => ({ ...current, logo_data_url: detail.logo_data_url }));
+          setBaseline((current) => ({ ...current, logo_data_url: detail.logo_data_url }));
+        }
+      }).catch((caught) => { if (!cancelled) setError(errorText(caught)); })
+        .finally(() => { if (!cancelled) setLogoBusy(false); });
+    }
+    return () => { cancelled = true; };
+  }, [selectedId, shops]);
   useEffect(() => { const handler = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ""; } }; window.addEventListener("beforeunload", handler); return () => window.removeEventListener("beforeunload", handler); }, [dirty]);
   function setDirtyState(value: boolean) { setDirty(value); onDirtyChange(value); }
   function requestChange(action: () => void) { if (busy || logoBusy) return; if (dirty) setDiscardAction(() => action); else action(); }
   function discardChanges() { const action = discardAction; setDiscardAction(null); setDirtyState(false); action?.(); }
   function update<K extends keyof ShopInput>(key: K, value: ShopInput[K]) { setDirtyState(true); setDraft((current) => ({ ...current, [key]: value })); }
-  function selectShop(shop: Shop) { requestChange(() => { validation.reset(); setSelectedId(shop.id); setIsNew(false); setError(null); const next = shopDraft(shop); setDraft(next); setBaseline(next); }); }
+  function selectShop(shop: Shop) { if (selectedId === shop.id && !isNew) return; requestChange(() => { validation.reset(); setSelectedId(shop.id); setIsNew(false); setError(null); const next = shopDraft(shop); setDraft(next); setBaseline(next); }); }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy || logoBusy) return;
     const input = validation.validate(); if (!input) return;
@@ -107,7 +131,7 @@ function ShopsSection({ shops, onChange, notify, onDirtyChange }: { shops: Shop[
   return <div className="space-y-6">
     <div className="flex items-center gap-3 overflow-x-auto border-b border-rule pb-3" aria-label="Shops"><div className="flex min-w-max gap-2">{shops.map((shop) => <button key={shop.id} className={`min-h-11 border border-rule px-3 text-left text-sm ${selectedId === shop.id && !isNew ? "bg-fg text-bg" : shop.active ? "text-fg hover:bg-surface" : "text-muted hover:bg-surface"}`} type="button" onClick={() => selectShop(shop)}><span className="block font-semibold">{shop.name}</span>{!shop.active ? <span className="text-xs">Archived</span> : null}</button>)}<Button variant="secondary" size="sm" type="button" onClick={startNew}>Add shop</Button></div></div>
     <form {...validation.formProps} className="space-y-7 pb-24" onSubmit={(event) => void submit(event)}>
-      <fieldset disabled={busy} className="grid gap-8 md:grid-cols-2"><div className="space-y-7">
+      <fieldset disabled={busy || logoBusy} className="grid gap-8 md:grid-cols-2"><div className="space-y-7">
         <Group title="Details" open>
           <Input {...validation.field("name")} label="Shop name" required maxLength={60} value={draft.name} onChange={(event) => update("name", event.target.value)} />
           <Input {...validation.field("legal_name")} label="Legal name" maxLength={60} value={draft.legal_name ?? ""} onChange={(event) => update("legal_name", event.target.value || null)} />
@@ -454,7 +478,7 @@ function BrandingSection({ notify, onDirtyChange }: { notify: (message: string) 
       <Input {...validation.field("appName")} label="App name" required maxLength={40} value={draft.appName} onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, appName: event.target.value }); }} />
       <Field label="Accent colour"><ColorInput {...validation.field("accent")} value={draft.accent} showText onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, accent: event.target.value }); }} />{validation.errors.accent ? <span className="mt-1 block text-sm text-danger">{validation.errors.accent}</span> : null}</Field>
       <Select {...validation.field("defaultMode")} label="Default mode" value={draft.defaultMode} onChange={(event) => { onDirtyChange(true); setDraft({ ...draft, defaultMode: event.target.value as ThemeUpdate["defaultMode"] }); }}><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></Select>
-      <div data-validation-field="logoDataUrl" tabIndex={-1} onBlur={validation.field("logoDataUrl").onBlur}><LogoPicker value={draft.logoDataUrl} onBusyChange={setLogoBusy} onChange={(value) => { onDirtyChange(true); setDraft({ ...draft, logoDataUrl: value }); }} />{validation.errors.logoDataUrl ? <p className="text-sm text-danger">{validation.errors.logoDataUrl}</p> : null}</div>
+      <div data-validation-field="logoDataUrl" tabIndex={-1} onBlur={validation.field("logoDataUrl").onBlur}><LogoPicker kind="theme" value={draft.logoDataUrl} onBusyChange={setLogoBusy} onChange={(value) => { onDirtyChange(true); setDraft({ ...draft, logoDataUrl: value }); }} />{validation.errors.logoDataUrl ? <p className="text-sm text-danger">{validation.errors.logoDataUrl}</p> : null}</div>
     </fieldset>
     <div className="grid gap-4 sm:grid-cols-2">{([["Light", light], ["Dark", dark]] as const).map(([label, color]) => <div key={label} className="border border-rule p-4" style={{ borderTopColor: color ?? undefined }}><p className="font-semibold">{label} preview</p><Button className="mt-4" variant="primary" style={{ background: color ?? undefined, color: bestContrastText(color ?? "") ?? undefined }} type="button">Primary action</Button></div>)}</div>
     {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}<div className="sticky bottom-0 border-t border-rule bg-bg py-4"><Button className="w-full" variant="primary" type="submit" disabled={logoBusy} loading={busy}>Save branding</Button></div>

@@ -1,8 +1,45 @@
 # Production readiness — 19 October 2026
 
-## Latest verdict: LOCAL READINESS PASS — PERFORMANCE TARGETS PASS, OWNER CHECKS OPEN
+## Latest verdict: LOCAL LOGO READINESS PASS — OWNER CHECKS OPEN
 
-The local application and performance evidence is **PASS for the recorded disposable-DB runs**. It is not a production approval. The release remains **NO-GO** until the owner establishes the actual Cloudflare plan, proves the login/password budget under the enforced Workers Free CPU limit, performs remote recovery and settlement checks, and signs off the operational runbook.
+The local logo fix is **PASS for the recorded disposable-DB runs**. It is not a production approval. The release remains **NO-GO** until the owner establishes the actual Cloudflare plan, proves the login/password budget under the enforced Workers Free CPU limit, performs remote recovery and settlement checks, and signs off the operational runbook.
+
+## v1.4.2-logo — latest local evidence
+
+Only migration **0007_logo_assets.sql** was added. Shop logos are append-only assets; new sales snapshot an immutable `logo_asset_id`, detail resolves `shop_logo_data_url`, and user-scoped offline caches retain the resolved payload. Legacy inline-logo snapshots and older cached payloads still render. Updating/clearing/reuploading a shop logo never changes an earlier invoice. New uploads target <40 KiB after aspect-preserving 300 px-wide PNG/WebP processing; the hard cap is 150 KiB **decoded image bytes**. PBKDF2 remains 100,000; no remote deployment/database was touched.
+
+Two distinct local paths were exercised on Node 26.0.0 / Wrangler 4.149.0:
+
+- **Fresh:** 0001–0007, then `scripts/seed.sql`, empty-user setup, API and browser fixtures at local port 8921.
+- **Upgrade:** existing 0001–0006 DB with a real embedded-logo sale and admin; apply 0007, retain the old sale and user (no reset), reuse the existing synthetic admin, then run API/browser checks at local port 8920. Backfill assets retain NULL hashes and exact-image deduplication; new fresh-DB assets use WebCrypto hashes. Legacy invoices were read after migration and rendered again after subsequent shop edits.
+
+| Current check | Actual result |
+|---|---|
+| Unit suite / TypeScript / production build + Wrangler dry-run | **35 files / 277 tests**, both TS projects and build PASS |
+| API flow, each database | **23/23 groups**; fresh setup versus upgraded closed setup/existing admin |
+| Route permission matrix, each database | **174/174**, including unauthenticated 401, keeper 403, admin 200 for new shop-detail GET |
+| Baseline browser | **51/51 on each DB**, 360/768/1280, QR/PDF/console/asset identity |
+| Logo-specific browser | **6 fresh + 8 upgraded logo/viewport combinations**, 360/1280: 40 KiB PNG, 150 KiB PNG, resized transparent upload; upgraded run also includes the retained pre-0007 invoice |
+| Logo PDFs | **42 parsed PDFs**: print, online Share, and genuinely offline Share for every combination; each one 360×504 pt page and actually paints an image |
+| Logo cache / offline | Resolved bytes cached; offline invoice reload and in-app sale detail pass; legacy cache with the new resolved field removed still renders from its embedded image |
+| Upload/settings | 600×200 transparent PNG becomes 300×100, under 40 KiB; alpha retained; invalid upload gives inline alert + toast and preserves old image. Metadata-only save and settings refresh retain logo; reselecting current shop does not clear preview |
+| Local asset measurement | **31 assertion groups**, dedupe, original resolved bytes, old-invoice immutability, reference-only snapshots, decoded cap/rejection, ten populated list/search/history/report probes without images/snapshots, UPDATE/DELETE triggers |
+| Validation / money / concurrent writes / security, each DB | **32 invalid cases**, **10 sales / 230 exact-paisa comparisons**, 20 gap-free parallel creates and duplicate UUID test; parallel balances **201 + 422**; **8/8 security** |
+| Offline wizard retries, each DB | Unpaid and paid modes both pass: genuine offline reload, delivery date/UUID restored, one server sale, respectively zero payments or one 5000-paise payment |
+
+The API lockout test intentionally blocked the synthetic IP; only those disposable DBs' `login_attempts` rows were cleared before browser checks. An initial browser timeout/429 was test sequencing, not a disabled security policy. Logo tests caught and repaired a real active-shop-reselection preview reset. A test's offline hard navigation was changed to an in-app route transition for cached sale detail; offline **invoice reload** and offline PDF generation remain genuine disconnected checks. No screenshots/recordings/traces or committed PDF/image/DB/private fixtures were used.
+
+### Storage correction and reproducibility
+
+The previous 114-byte logo conclusion is **invalid**: real 40/150 KiB PNGs duplicated **56,320,000 / 205,156,352 extra allocated bytes per 1,000 invoices** before this fix. Fresh new snapshots are **531 bytes** and sales-row values **932 bytes** for either real image; shared-asset images remain outside them. Full from-scratch, FK-valid realistic datasets now measure **5,047.5008 incremental bytes/sale**, with estimated storage-only years **54.1 / 18.0 / 9.0 / 4.5** at 50/150/300/600 daily sales for either logo profile. See [`LOGO_STORAGE.md`](LOGO_STORAGE.md) and [`CAPACITY.md`](CAPACITY.md) for exact methods and limits. Historical 1k/10k capacity inputs had dangling synthetic customer/Rx references; their timings are retained only as historical observations, not a realistic current release benchmark.
+
+Use the local setup below, then `node scripts/readiness-logo.mjs` with `READINESS_FIXTURE` and `READINESS_PDFJS_MODULE`. For an upgrade run, supply `READINESS_LEGACY_SALE_ID` for an actual retained embedded-logo invoice. `readiness-api.mjs` accepts **both** `READINESS_EXISTING_ADMIN_USERNAME` and `READINESS_EXISTING_ADMIN_PASSWORD` for a disposable upgraded DB; it verifies setup remains closed instead of resetting users. Never use real accounts/data. The storage harness defaults to from-scratch tracked migrations and needs only `CAPACITY_SYNTHETIC_ONLY=1 CAPACITY_COPY_DIR="$RUN" node scripts/capacity-logo-storage.mjs`.
+
+**Still NOT TESTED:** enforced Workers Free login CPU/account quotas, D1 `rows_read`/`rows_written`/`size_after`, real phone share sheets/physical devices/printers, actual UPI settlement, remote backup/restore and lost-admin recovery, and accountant/owner sign-off. Docker was not rerun. Local PDF/latency/storage results do not close those checks.
+
+## Historical final-audit / v1.4.1-perf evidence
+
+The detailed results below are retained from earlier releases, including their earlier asset hashes, counts, and migration paths. They are not substituted for the latest logo evidence above.
 
 The 5×7 pagination failure is resolved. The latest browser rerun has **51/51 passing groups**, including the original **38/38**, selected-logo strip checks at 360/768/1280, GST and non-GST one-page print PDFs, actual Share invoice PDF downloads, simulated native-share cancellation, and served-asset identity. At 360/768/1280, a **two-item Lens/Frame bill with Rx and a ₹50 advance against a ₹218 total** prints on **one 360×504 pt page**. Live print content is **435×629.72 px** within the **117×167.8 mm** content budget, using readable **8.5 pt Inter** body text. Downloaded vector PDFs also pass invoice text, ₹, filename, and exact “PDF saved.” toast checks.
 
@@ -97,7 +134,7 @@ The performance pass changed the verdict from “local readiness with an unbound
 - Day/Home date paths use UTC boundaries derived from IST dates. Day payments use `idx_payments_date` followed by sale primary-key lookups. Customer history is limited to 25 rows plus an indexed cursor/header aggregate.
 - `sales.paid_paise` was added and backfilled in `0006_perf.sql`; payments remain the source of truth. Sale creation, balance payment, and refund update the cache in the same atomic batch. The active-unpaid partial index powers Home dues and the current due-report path. `scripts/reconcile-paid.mjs` is read-only and found zero mismatches in the fresh and upgraded local runs.
 - A realistic local dataset at 1,000 / 10,000 / 50,000 sales passed the core timing target: 50,000-sale p95 stayed below 2× 1,000-sale p95 for Home total, Home dues, Sales list, and Day report. See [`docs/CAPACITY.md`](CAPACITY.md) for all p50/p95 values, estimated plans/scans, quota formulas, and remaining substring-search risk.
-- Snapshot measurement with a configured shop logo and seven active brand logos was **656 bytes** for `shop_snapshot`, **181 bytes** for `customer_snapshot`, and **1,334 bytes** for the measured textual sales row. The shop logo data URL is stored inside new sale snapshots; the measured row is below 8 KB, so no asset-table change was made. Brand logos remain referenced by ordered `logo_ids`.
+- Historical snapshot measurement used a **114-byte placeholder image**: **656 bytes** for `shop_snapshot`, **181 bytes** for `customer_snapshot`, and **1,334 bytes** for the textual row. **The conclusion that real inline logos needed no asset change was invalid and is superseded by v1.4.2-logo above.** Brand logos remain referenced by ordered `logo_ids`.
 
 The fresh full rerun and the upgraded full rerun each passed the API flow, matrix, money, validation, search scopes, concurrency, browser (51/51), offline unpaid/paid, security, boundaries, deletion, and toast checks. The fresh browser rerun initially exposed a missing local fixture seed; after running the documented `scripts/seed.sql`, the final fresh browser result was 51/51. No screenshots were used.
 
@@ -190,7 +227,7 @@ READINESS_URL="$READINESS_URL" READINESS_FIXTURE="$READINESS_FIXTURE" node scrip
 node scripts/readiness-security.mjs
 ```
 
-The matrix is genuinely called by the API flow; running its module by itself performs no assertions. It covers **57 request scenarios × three callers = 171 checks**, including logout and brand-logo routes. A 422 on an empty body proves that authorization reached validation; successful writes are covered separately. Browser checks require available Playwright Chromium. QR decoding uses temporary **jsqr@1.4.0**; without the decoder the script explicitly reports that assertion NOT TESTED. Print PDF buffers and downloaded PDF streams are parsed in memory with temporary **pdfjs-dist@5.4.296**, without screenshots or saved PDF evidence. Browser-managed temporary downloads are deleted; fixtures and raw logs stay private outside git.
+The matrix is genuinely called by the API flow; running its module by itself performs no assertions. It now covers **58 request scenarios × three callers = 174 checks**, including shop-detail GET, logout and brand-logo routes. A 422 on an empty body proves that authorization reached validation; successful writes are covered separately. Browser checks require available Playwright Chromium. QR decoding uses temporary **jsqr@1.4.0**; without the decoder the script explicitly reports that assertion NOT TESTED. Print PDF buffers and downloaded PDF streams are parsed in memory with temporary **pdfjs-dist@5.4.296**, without screenshots or saved PDF evidence. Browser-managed temporary downloads are deleted; fixtures and raw logs stay private outside git.
 
 ## Open release condition and owner checks
 

@@ -8,7 +8,9 @@ const base = process.env.READINESS_URL ?? "http://127.0.0.1:8796";
 const results = [];
 const url = new URL(base);
 assert.ok(["localhost", "127.0.0.1"].includes(url.hostname), "Use an isolated local DB, never production");
-const credentials = { admin: `A-${randomUUID()}`, keeper: `K-${randomUUID()}` };
+const reuseAdmin = Boolean(process.env.READINESS_EXISTING_ADMIN_USERNAME);
+assert.equal(reuseAdmin, Boolean(process.env.READINESS_EXISTING_ADMIN_PASSWORD), "Supply both existing synthetic admin credentials or neither");
+const credentials = { admin: reuseAdmin ? process.env.READINESS_EXISTING_ADMIN_PASSWORD : `A-${randomUUID()}`, keeper: `K-${randomUUID()}` };
 const headers = { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" };
 function client() {
   let cookie = "";
@@ -30,9 +32,13 @@ async function expect(request, method, path, body, status) {
   return result.body;
 }
 const none = client(), admin = client(), keeper = client();
-const setup = { username: "readiness-admin", name: "Readiness Admin", password: credentials.admin, setup_token: process.env.READINESS_SETUP_TOKEN };
-assert.ok(setup.setup_token, "READINESS_SETUP_TOKEN required");
-await check("setup open, creates once, then closed", async () => {
+const setup = { username: reuseAdmin ? process.env.READINESS_EXISTING_ADMIN_USERNAME : "readiness-admin", name: "Readiness Admin", password: credentials.admin, setup_token: process.env.READINESS_SETUP_TOKEN };
+if (!reuseAdmin) assert.ok(setup.setup_token, "READINESS_SETUP_TOKEN required");
+if (reuseAdmin) await check("upgraded existing admin retained; setup stays closed", async () => {
+  assert.equal((await none("GET", "/api/auth/setup")).body.open, false);
+  await expect(none, "POST", "/api/auth/setup", setup, 404);
+});
+else await check("setup open, creates once, then closed", async () => {
   assert.equal((await none("GET", "/api/auth/setup")).body.open, true);
   await expect(none, "POST", "/api/auth/setup", setup, 201);
   await expect(none, "POST", "/api/auth/setup", setup, 404);

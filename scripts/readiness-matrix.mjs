@@ -16,6 +16,7 @@ export async function permissionMatrix({ clients, gst, plain, user, customer, sa
     ["GET", "/api/settings/general", undefined, [401, 403, 200]],
     ["PUT", "/api/settings/general", {}, [401, 403, 422]],
     ["GET", "/api/shops", undefined, [401, 200, 200]],
+    ["GET", `/api/shops/${gst.id}`, undefined, [401, 403, 200]],
     ["POST", "/api/shops", {}, [401, 403, 422]],
     ["PATCH", "/api/shops", { id: gst.id, name: gst.name }, [401, 403, 200]],
     ["DELETE", `/api/shops/${plain.id}`, undefined, [401, 403, 409]],

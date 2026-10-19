@@ -22,6 +22,7 @@ export interface InvoiceShopSnapshot {
   invoice_footer: string | null;
   invoice_terms: string | null;
   logo_data_url?: string | null;
+  logo_asset_id?: string | null;
   invoice_accent?: string | null;
   paper_format?: PaperFormat;
   paper_size?: "A4" | "THERMAL80";
@@ -96,6 +97,8 @@ export interface InvoiceSaleSnapshot {
   created_at: string;
   delivery_date?: string | null;
   logo_ids?: readonly string[];
+  /** Resolved from the immutable sale asset reference; retained in offline cache. */
+  shop_logo_data_url?: string | null;
 }
 
 export interface InvoicePaymentSnapshot {
@@ -485,7 +488,7 @@ export function buildInvoiceModel(
       address: addressFor(shop),
        phone: phoneLineFor(shop),
       email: textOrNull(shop.email),
-      logo_data_url: textOrNull(shop.logo_data_url),
+      logo_data_url: sale.shop_logo_data_url === undefined ? textOrNull(shop.logo_data_url) : textOrNull(sale.shop_logo_data_url),
       note: textOrNull(shop.invoice_header),
       invoice_no: sale.invoice_no,
       invoice_date: formatInvoiceDateIST(sale.created_at),

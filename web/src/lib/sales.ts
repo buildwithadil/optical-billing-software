@@ -19,7 +19,8 @@ export interface ShopSnapshot {
   upi_payee_name: string | null;
   invoice_prefix: string;
   invoice_format: string;
-  logo_data_url: string | null;
+  logo_data_url?: string | null;
+  logo_asset_id?: string | null;
   invoice_accent: string | null;
   invoice_header: string | null;
   invoice_footer: string | null;
@@ -122,6 +123,8 @@ export interface SaleResponse {
   /** Optional for sale payloads cached before invoice-v2. */
   delivery_date?: string | null;
   logo_ids?: string[];
+  /** API-resolved immutable shop asset; serialized with the complete cached sale. */
+  shop_logo_data_url?: string | null;
   fy: string;
   seq: number;
   invoice_no: string;
