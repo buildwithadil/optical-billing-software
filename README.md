@@ -20,6 +20,19 @@ npm run dev
 
 Open the Wrangler URL shown in the terminal. The first setup creates the initial admin only while `users` is empty. Do not commit `.dev.vars` or local D1 state. `scripts/seed.sql` and `scripts/seed-auth.sql` are disposable local fixtures only; never run them against a production database.
 
+### Migration history
+
+Migrations are append-only and are applied in order by Wrangler:
+
+1. `0001_init.sql` — initial schema
+2. `0002_phase8_indexes.sql` — phase-8 indexes
+3. `0003_final_fixes.sql` — final schema fixes
+4. `0004_invoice_v2.sql` — invoice snapshots, delivery dates and brand-logo support
+5. `0005_phone2.sql` — optional second shop phone
+6. `0006_perf.sql` — bounded sales/payment indexes, cached `sales.paid_paise` backfill, and the active-unpaid partial index
+
+The performance migration is safe for existing local data: it backfills `paid_paise` from the append-only payment ledger and does not alter invoice totals or payment rows.
+
 ## Checks
 
 Run the repository's test command offline:

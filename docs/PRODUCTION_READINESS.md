@@ -1,19 +1,19 @@
 # Production readiness — 19 October 2026
 
-## Latest verdict: LOCAL READINESS PASS — RELEASE BLOCKED BY OWNER CHECKS
+## Latest verdict: LOCAL READINESS PASS — PERFORMANCE TARGETS PASS, OWNER CHECKS OPEN
 
-The local application evidence is **PASS for the recorded disposable-DB run**. It is not a production approval. The release remains **NO-GO** until the owner establishes the actual Cloudflare plan, proves the login/password budget under the enforced Workers Free CPU limit, performs remote recovery and settlement checks, and signs off the operational runbook.
+The local application and performance evidence is **PASS for the recorded disposable-DB runs**. It is not a production approval. The release remains **NO-GO** until the owner establishes the actual Cloudflare plan, proves the login/password budget under the enforced Workers Free CPU limit, performs remote recovery and settlement checks, and signs off the operational runbook.
 
 The 5×7 pagination failure is resolved. The latest browser rerun has **51/51 passing groups**, including the original **38/38**, selected-logo strip checks at 360/768/1280, GST and non-GST one-page print PDFs, actual Share invoice PDF downloads, simulated native-share cancellation, and served-asset identity. At 360/768/1280, a **two-item Lens/Frame bill with Rx and a ₹50 advance against a ₹218 total** prints on **one 360×504 pt page**. Live print content is **435×629.72 px** within the **117×167.8 mm** content budget, using readable **8.5 pt Inter** body text. Downloaded vector PDFs also pass invoice text, ₹, filename, and exact “PDF saved.” toast checks.
 
-The latest fresh-DB API flow is **22/22**, its permission matrix is **171/171**, validation contracts are **32/32**, search scopes and parallel invoice allocation pass, both offline retry modes pass with delivery-date draft restoration, and security is **8/8**. Earlier boundary **6/6**, money **10 sales / 230 exact-paisa comparisons**, and deletion cleanup/history preservation results are retained. The local capacity study is recorded separately in [`docs/CAPACITY.md`](CAPACITY.md); it is directional and not a Free-plan measurement.
+The latest fresh-DB API flow is **22/22**, its permission matrix is **171/171**, validation contracts are **32/32**, search scopes and parallel invoice allocation/balance payment tests pass, both offline retry modes pass with delivery-date draft restoration, and security is **8/8**. The same suite passed on an upgraded database after applying `0006_perf.sql`. Earlier boundary **6/6**, money **10 sales / 230 exact-paisa comparisons**, and deletion cleanup/history preservation results are retained. The local capacity study is recorded separately in [`docs/CAPACITY.md`](CAPACITY.md); it is directional and not a Free-plan measurement.
 
 **Free-plan CPU remains OPEN.** The earlier isolated staging login probe measured **31–47 ms CPU** (12 successful logins, 11 CPU samples, no observed 1102). The account plan was not established. Those observations do not demonstrate operation under an enforced Workers Free CPU limit. No new remote deployment or CPU measurement was performed.
 
 ## Scope and evidence
 
 - Runtime: macOS arm64, Node **26.0.0**, Wrangler **4.149.0**, Playwright **1.64.1**.
-- Fresh disposable local D1: migrations **0001_init.sql**, **0002_phase8_indexes.sql**, **0003_final_fixes.sql**, **0004_invoice_v2.sql**, followed by the two statements in **scripts/seed.sql**. Setup created the first user; `seed-auth.sql` was not used.
+- Fresh disposable local D1: migrations **0001_init.sql**, **0002_phase8_indexes.sql**, **0003_final_fixes.sql**, **0004_invoice_v2.sql**, **0005_phone2.sql**, and **0006_perf.sql**, followed by `scripts/seed.sql`. The performance rerun also used a separate upgraded DB that had existing shops/catalog data and an old sale/payment before `0006_perf.sql`; the cache backfill reconciled that old sale before the DB was reset for the full readiness flow. Setup created the first user; `seed-auth.sql` was not used.
 - Isolated temporary Wrangler config and explicit `--var SETUP_TOKEN:<private-token>`; existing local DB/config preserved and `.dev.vars` never loaded by the rerun commands.
 - Local URL **http://127.0.0.1:8897**, inspector **9397**. All persistence, private synthetic credentials, fixtures, and raw logs are under the run's private **`$RUN`** directory, outside git. No audit scripts, screenshots, recordings, traces, or saved browser profiles were added.
 - Earlier fixture drift was corrected: removed HSN response field, malformed JSON now returning validation 422, and the renamed “Categories & lenses” settings tab. This run also creates two active brand logos, verifies omitted-vs-explicit ordered logo snapshots, carries a validated delivery date through the wizard draft and POST, and checks both GST and non-GST print PDFs. The toast assertion checks the direct message text separately from its Dismiss button; the exact expected message remains “PDF saved.”. The strengthened print fixture has two items and retains all quantity, tax, payment, Rx, and footer content.
@@ -22,7 +22,8 @@ PASS applies only to the recorded run and described check. **The latest browser,
 
 | Check | Latest evidence | Result |
 |---|---|---|
-| Fresh database | All four migrations succeed; `seed.sql` executes two statements; setup open → 201 → second setup 404 | PASS |
+| Fresh database | All six migrations succeed; `seed.sql` executes two statements; setup open → 201 → second setup 404 | PASS |
+| Upgraded database | Existing schema/data at migrations 0001–0005 → `0006_perf.sql`; old sale cache backfilled to 2500 paise and reconciliation is zero mismatches; full suite rerun | PASS |
 | API flow | `node scripts/readiness-api.mjs`: **22/22 groups** | PASS |
 | Permission matrix | `readiness-matrix.mjs`, executed by API script: **171/171 expected = actual**, including brand-logo routes, lens routes, and separate rename/hide/reorder cases | PASS |
 | Category/lens permissions | Keeper creates and renames; hide and reorder return 403; admin visibility/order changes read back | PASS |
@@ -44,6 +45,9 @@ PASS applies only to the recorded run and described check. **The latest browser,
 | Extended browser total | `node scripts/readiness-browser.mjs`: **51 PASS / 0 FAIL / 51 total** | PASS |
 | Search scope | `node scripts/readiness-search-scopes.mjs`: Sales searches name/phone/invoice; Home searches name/invoice and excludes phone | PASS |
 | Concurrent invoice/idempotency | `node scripts/readiness-concurrency.mjs`: 20 parallel creates receive unique consecutive sequences; duplicate UUID submission leaves one sale row | PASS |
+| Parallel balance payments | `readiness-concurrency.mjs`: two 9800-paise balance attempts on the same 9800-paise balance return exactly one 201 and one 422; cached paid total is correct | PASS |
+| Session write budget | `src/lib/session.test.ts`: normal GET performs no session UPDATE; refresh occurs at 15 minutes; revoked/expired sessions remain rejected; local HTTP reruns report `normalGetWrites: 0` | PASS |
+| Paid cache reconciliation | `scripts/reconcile-paid.mjs` on fresh/upgrade local DBs: all sales match the payment ledger; refund, cancel, first payment, balance and backfill paths exercised | PASS |
 | Boundaries | Recorded `node scripts/readiness-boundaries.mjs`: **6/6**; scoped offline invoice, cross-user cached invoice/detail denial, visible desktop fields, unsaved-settings guard, exactly one winner and one 409 in parallel last-active archive | PASS |
 | Offline unpaid retry | Latest `node scripts/readiness-offline.mjs`: online and genuinely offline reload, delivery date restored, identical UUID on failed/retried requests, exactly one sale and zero payments | PASS |
 | Offline paid retry | Latest `READINESS_PAID_RETRY=1 node scripts/readiness-offline.mjs`: pending advance and delivery date survive offline reload; identical sale UUID, exactly one sale and one 5000-paisa payment | PASS |
@@ -57,7 +61,7 @@ The full unit suite and production build ran once. The invoice-v2 focused tests,
 | Check | Actual result |
 |---|---|
 | TypeScript | `npm run typecheck` — Worker and web projects **PASS** |
-| `npm test` | **32 files / 243 tests PASS** |
+| `npm test` | **33 files / 247 tests PASS** |
 | Focused invoice-v2 checks | `npm test -- --run src/routes/invoice-v2.test.ts shared/invoiceModel.test.ts web/src/lib/form-schemas.test.ts` — **3 files / 19 tests PASS** |
 | `npm run build` | **PASS**, reported main `index-DtzaMOHP.js`, CSS `index-Bcr8buFQ.css`; served hashes are identified below |
 | Docker image build | **NOT RUN**: Docker CLI was installed but the local Colima daemon socket was unavailable | NOT TESTED |
@@ -84,6 +88,19 @@ The final integration build served these exact asset bytes; earlier asset versio
 
 Native-share cancellation is **only an API simulation**. A real phone share sheet, user-activation behavior, recipient app, physical printer, and settlement remain NOT TESTED.
 
+## Performance-pass result
+
+The performance pass changed the verdict from “local readiness with an unbounded-history risk” to **local performance targets pass with documented search/quota risks**:
+
+- Authenticated GETs no longer update `sessions` on every request. Sliding expiry refreshes only when `last_seen_at` is at least 15 minutes old. PBKDF2 remains unchanged at 100,000 iterations.
+- Sales list now limits the indexed sales page before joining customer/shop data and computes payment totals only from the bounded page. Digit-only invoice search uses the shop/sequence index; text/substring search remains intentionally bounded by the shop index but can scan the shop's range.
+- Day/Home date paths use UTC boundaries derived from IST dates. Day payments use `idx_payments_date` followed by sale primary-key lookups. Customer history is limited to 25 rows plus an indexed cursor/header aggregate.
+- `sales.paid_paise` was added and backfilled in `0006_perf.sql`; payments remain the source of truth. Sale creation, balance payment, and refund update the cache in the same atomic batch. The active-unpaid partial index powers Home dues and the current due-report path. `scripts/reconcile-paid.mjs` is read-only and found zero mismatches in the fresh and upgraded local runs.
+- A realistic local dataset at 1,000 / 10,000 / 50,000 sales passed the core timing target: 50,000-sale p95 stayed below 2× 1,000-sale p95 for Home total, Home dues, Sales list, and Day report. See [`docs/CAPACITY.md`](CAPACITY.md) for all p50/p95 values, estimated plans/scans, quota formulas, and remaining substring-search risk.
+- Snapshot measurement with a configured shop logo and seven active brand logos was **656 bytes** for `shop_snapshot`, **181 bytes** for `customer_snapshot`, and **1,334 bytes** for the measured textual sales row. The shop logo data URL is stored inside new sale snapshots; the measured row is below 8 KB, so no asset-table change was made. Brand logos remain referenced by ordered `logo_ids`.
+
+The fresh full rerun and the upgraded full rerun each passed the API flow, matrix, money, validation, search scopes, concurrency, browser (51/51), offline unpaid/paid, security, boundaries, deletion, and toast checks. The fresh browser rerun initially exposed a missing local fixture seed; after running the documented `scripts/seed.sql`, the final fresh browser result was 51/51. No screenshots were used.
+
 ## Findings and classifications
 
 | Finding | Classification | Disposition |
@@ -92,6 +109,7 @@ Native-share cancellation is **only an API simulation**. A real phone share shee
 | Unknown `shop_id` on sale creation returns `404 SHOP_NOT_FOUND`, not 422 | Correct resource-existence response | The assertion now records the documented 404 code; no application change was made to hide the distinction. |
 | Free-plan CPU and account plan are not proven | Release blocker | Owner-only deployed measurement required; PBKDF2 remains at 100,000 iterations and was not weakened. |
 | Local D1 capacity meta lacks `rows_read`, `rows_written`, and `size_after` | Measurement gap | Local results are in [`docs/CAPACITY.md`](CAPACITY.md); exact quota planning remains owner-only. |
+| Earlier audit prose said “all four migrations” | Documentation drift, not missing migration | The recorded `fresh`, `final`, `final2`, and `upgrade` local D1 metadata all showed `0005_phone2.sql`; this report now lists `0001`–`0006` explicitly. |
 | `scripts/seed.sql` and `scripts/seed-auth.sql` are tracked | Controlled fixture exposure | They contain disposable synthetic local fixtures, not credentials or customer data; never run them remotely. Remove or replace with a clearly non-production fixture policy before a customer handoff if the client requires a fixture-free repository. |
 | No safe self-service lost-admin reset exists | Operational gap | README documents escalation and Cloudflare-controlled recovery; owner must approve and rehearse a private recovery procedure. |
 

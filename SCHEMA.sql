@@ -219,6 +219,7 @@ CREATE TABLE sales (
   -- tax snapshot
   gst_applied        INTEGER NOT NULL DEFAULT 0,
   tax_inclusive      INTEGER NOT NULL DEFAULT 1,
+  paid_paise         INTEGER NOT NULL DEFAULT 0,    -- cached ledger total; payments remain the source of truth
   -- snapshots so old bills never change
   shop_snapshot      TEXT NOT NULL,               -- JSON
   customer_snapshot  TEXT NOT NULL,               -- JSON
@@ -231,9 +232,13 @@ CREATE TABLE sales (
   UNIQUE (shop_id, fy, seq)
 );
 CREATE INDEX idx_sales_shop_date ON sales(shop_id, created_at DESC);
+CREATE INDEX idx_sales_shop_created_id ON sales(shop_id, created_at DESC, id DESC);
+CREATE INDEX idx_sales_shop_seq ON sales(shop_id, seq);
 CREATE INDEX idx_sales_created ON sales(created_at DESC, id DESC);
 CREATE INDEX idx_sales_customer  ON sales(customer_id, created_at DESC);
 CREATE INDEX idx_sales_invoice   ON sales(invoice_no);
+CREATE INDEX idx_sales_active_due ON sales(shop_id, created_at)
+  WHERE status = 'active' AND paid_paise < total_paise;
 
 CREATE TABLE sale_items (
   id               TEXT PRIMARY KEY,
@@ -269,6 +274,7 @@ CREATE TABLE payments (
   received_at   TEXT NOT NULL
 );
 CREATE INDEX idx_payments_sale ON payments(sale_id);
+CREATE INDEX idx_payments_sale_received ON payments(sale_id, received_at DESC, id DESC);
 CREATE INDEX idx_payments_date ON payments(received_at);
 CREATE INDEX idx_payments_received ON payments(received_at DESC, id DESC);
 

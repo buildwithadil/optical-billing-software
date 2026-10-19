@@ -59,3 +59,80 @@ Before approving a production volume or Free-plan release, the owner must:
 3. Repeat with the largest realistic bill (multiple items, prescription, advance payment, logos, and retries), not only the one-line synthetic fixture.
 4. Set alert thresholds below the hard quotas and record a per-day sales target that leaves room for authentication, reports, exports, and retries.
 5. Re-run after any schema, index, password-iteration, report, or session-refresh change.
+
+## Final performance-pass measurements
+
+The previous synthetic study is retained above for comparison. The following run used a more representative **local** dataset: two shops, customers at about 40% of sales, 20 family customers with up to 20 sales each, two items per sale, prescriptions on 60% of sales, 1.4 payments per sale, two audit rows per sale, seven active brand logos, and a shop logo in the snapshot. For the quota comparison, the one-payment rows were full payments and the two-payment rows were advance plus balance, so the dataset had no outstanding dues; this exercises the partial index's empty/low-cardinality path.
+
+### MEASURED: local HTTP p50/p95 (milliseconds)
+
+| Sales | Home total | Home dues | Sales list | Day report | Customer history | Customer search | Invoice search | Login p50/p95 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1,000 | 5.26 / 5.54 | 4.83 / 5.03 | 6.60 / 7.60 | 6.66 / 6.83 | 7.56 / 7.78 | 5.08 / 5.15 | 4.83 / 6.74 | 19.20 / 19.32 |
+| 10,000 | 5.50 / 5.98 | 5.08 / 5.39 | 5.64 / 6.03 | 6.72 / 7.47 | 7.44 / 7.44 | 6.20 / 6.40 | 4.79 / 6.97 | 18.81 / 19.08 |
+| 50,000 | 5.86 / 5.91 | 5.10 / 5.63 | 6.30 / 8.09 | 8.50 / 8.69 | 6.32 / 7.08 | 12.99 / 13.38 | 4.72 / 5.28 | 18.39 / 18.57 |
+
+The core acceptance comparison passes in this workload: 50,000-sale p95 is below 2× the 1,000-sale p95 for Home total, Home dues, Sales list, and Day report. Name/phone/customer substring search remains a separate risk because `%term%` matching cannot use a selective B-tree range; the measured name-search p95 was 42.04 ms at 50,000 sales.
+
+Sale writes were also measured locally:
+
+| Operation | Elapsed time | Inserted row delta |
+|---|---:|---|
+| Sale, 1 item + full payment | 16.65–17.87 ms | 1 sale + 1 item + 1 payment + 2 audit rows |
+| Sale, 3 items + full payment | 12.02–12.76 ms | 1 sale + 3 items + 1 payment + 2 audit rows |
+| Sale, 8 items + full payment | 12.27–13.00 ms | 1 sale + 8 items + 1 payment + 2 audit rows |
+| Balance payment | 9.73–11.00 ms | 1 payment + 1 audit row + cached-sale UPDATE |
+
+Normal authenticated GETs wrote **0 session rows** in the run. The row deltas do not count the invoice-counter UPDATE; the session timestamp check separately confirmed no refresh on normal GETs.
+
+### MEASURED: compacted local storage
+
+After compacting copies of the same realistic dataset with SQLite `VACUUM INTO`, the database sizes were approximately 18.46 MB at 1,000 sales, 49.53 MB at 10,000 sales, and 187.82 MB at 50,000 sales. The incremental 10,000→50,000 slope is approximately **3,457 bytes per sale**, including related rows and indexes. These are SQLite estimates, not Cloudflare D1 `size_after` values.
+
+### ESTIMATED: daily limit ceilings
+
+The request budget has a simple upper bound of `100,000 requests/day ÷ 35 requests per sale session = 2,857 sales/day`. This is an absolute request-only ceiling and leaves no room for logins, reports, exports, retries, or other traffic; it is not an operating recommendation.
+
+| Dataset size | Workers request ceiling | D1 rows-read ceiling | D1 rows-written ceiling |
+|---:|---:|---|---|
+| 1,000 | 2,857/day absolute | **Not measured**; use `5,000,000 ÷ measured rows-read per 35-request session` | Approximately **13,500/day** from 7.4 estimated writes per sale before login/retry overhead |
+| 10,000 | 2,857/day absolute | **Not measured**; endpoint scans are bounded for the core paths, but customer substring search is not | Approximately **13,500/day** before overhead |
+| 50,000 | 2,857/day absolute | **Not measured**; Cloudflare D1 metadata is required for an honest ceiling | Approximately **13,500/day** before overhead |
+
+The 7.4 write estimate is `1 sale + 2 average items + 1.4 payments + 2 audit rows + 1 invoice-counter UPDATE`. It excludes login/session churn and retries. The local emulator exposed only query duration, not D1 `rows_read`, `rows_written`, or `size_after`; therefore no exact D1 rows-read sales/day claim is made.
+
+### ESTIMATED: years to the 5 GB storage limit
+
+Using the 3,457-byte incremental slope above and subtracting a conservative 18 MB baseline, the rough years until 5 GB are:
+
+| Sales/day | Estimated years to 5 GB |
+|---:|---:|
+| 50 | 79.0 |
+| 150 | 26.3 |
+| 300 | 13.2 |
+| 600 | 6.6 |
+
+These figures are storage extrapolations only. They exclude future schema changes, larger logos/snapshots, exports, SQLite/WAL overhead, and Cloudflare's actual D1 accounting.
+
+### Daily quota failure behavior
+
+Cloudflare's daily reset is **00:00 UTC (05:30 IST)**, not local midnight. When a Workers request or D1 quota is exhausted, the API may return a Cloudflare/platform error or a failed request before the application JSON handler runs. The current client shows its generic global error feedback (`Something went wrong. Try again.`) for server failures and the network retry feedback for a network failure; it cannot distinguish every platform quota error. Operators should stop retry loops, preserve the offline draft where applicable, record the time, and retry after the reset or an owner-approved capacity change.
+
+### Query plans and ESTIMATED scan counts
+
+Plans were collected with SQLite `EXPLAIN QUERY PLAN` against the 50,000-sale local copy. Representative `sqlite3 .stats on` checks were also run; exact D1 rows-read values remain unavailable.
+
+| Endpoint/query | Plan evidence | ESTIMATED rows examined |
+|---|---|---:|
+| Home total | `SEARCH sales USING INDEX idx_sales_shop_created_id (shop_id=? AND created_at>? AND created_at<?)` | 76 sales in the selected shop/day range |
+| Home dues | `SEARCH sales USING INDEX idx_sales_active_due (shop_id=?)` | 0 in the all-paid benchmark; equals active unpaid rows when dues exist |
+| Sales list | bounded subquery uses `idx_sales_shop_created_id`, then scans the materialized result | ≤26 sales rows before joins |
+| Invoice digits | `SEARCH sales USING INDEX idx_sales_shop_seq (shop_id=? AND seq=?)` | 1 sequence match per shop/year in the fixture |
+| Day sales | `SEARCH sales USING INDEX idx_sales_shop_date (shop_id=? AND created_at>? AND created_at<?)` | 76 sales in the selected shop/day range |
+| Day payments | `SEARCH payments USING INDEX idx_payments_date`, then sale primary-key lookup | 146 payment rows on the selected day |
+| Day due | `SEARCH sales USING INDEX idx_sales_active_due (shop_id=? AND created_at<?)` | 0 in the all-paid benchmark |
+| Customer history | `SEARCH sales USING INDEX idx_sales_customer (customer_id=?)`, `LIMIT 26` | 20 family sales + header aggregate over that customer's indexed history |
+| Customer search | `SCAN customers USING INDEX idx_customers_created` for `%term%` | 20,000 customer rows at this size |
+| Session lookup | primary-key search on `sessions.token_hash`, user primary-key lookup | 1 session + 1 user |
+
+There is no base-table `SCAN` of `sales`, `payments`, or `audit_log` in the core hot plans. The `SCAN s` shown for Sales list is the bounded 26-row derived result, not a scan of the sales table. Customer substring search is the documented remaining scan risk.
