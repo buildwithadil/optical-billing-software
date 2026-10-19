@@ -242,6 +242,18 @@ export const imageDataUrlSchema = z
   .regex(/^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/]+={0,2}$/iu, "Use a PNG, JPEG, or WebP base64 data URL")
   .refine((value) => value.slice(value.indexOf(",") + 1).length % 4 === 0, "Use valid base64 image data");
 
+/** Shop uploads limit decoded image bytes, not base64 expansion. Theme/brand limits stay unchanged. */
+export const MAX_SHOP_LOGO_BYTES = 150 * 1024;
+export const shopLogoDataUrlSchema = z.string()
+  .max(4 * Math.ceil(MAX_SHOP_LOGO_BYTES / 3) + 32, "Logo must be 150 KiB or smaller")
+  .regex(/^data:image\/(?:png|jpe?g|webp);base64,[a-z0-9+/]+={0,2}$/iu, "Use a PNG, JPEG, or WebP image")
+  .refine((value) => value.slice(value.indexOf(",") + 1).length % 4 === 0, "Use valid base64 image data")
+  .refine((value) => {
+    const payload = value.slice(value.indexOf(",") + 1);
+    const padding = payload.endsWith("==") ? 2 : payload.endsWith("=") ? 1 : 0;
+    return payload.length / 4 * 3 - padding <= MAX_SHOP_LOGO_BYTES;
+  }, "Logo must be 150 KiB or smaller");
+
 export const brandLogoNameSchema = catalogNameSchema;
 export const brandLogoDataUrlSchema = imageDataUrlSchema.max(MAX_BRAND_LOGO_DATA_URL_LENGTH, "Brand logo data URL must be 40 KB or smaller");
 export const brandLogoInputSchema = z.object({
@@ -340,7 +352,7 @@ const shopInputFields = {
   upi_payee_name: optionalField(nameSchema),
   invoice_prefix: invoicePrefixSchema,
   invoice_format: textSchema.min(1),
-  logo_data_url: imageDataUrlSchema.nullable().optional(),
+  logo_data_url: shopLogoDataUrlSchema.nullable().optional(),
   invoice_accent: invoiceAccentSchema.nullable().optional(),
   invoice_header: optionalField(textSchema),
   invoice_footer: optionalField(textSchema),
