@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { buildInvoiceModel, type InvoiceItemRow, type InvoiceModel, type InvoiceMoney } from "../../../shared/invoiceModel";
 import type { BrandLogo } from "../../../shared/schemas";
 import type { SaleResponse } from "../lib/sales";
-import { Button } from "./ui";
+import { Button, useToast } from "./ui";
 import { ShareInvoiceButton } from "./ShareInvoiceButton";
 
 interface InvoiceProps {
@@ -183,7 +183,8 @@ export function Invoice({ sale, brandLogos, onBack, onNewSale }: InvoiceProps) {
   const configuredAccent = model.accent?.trim() ?? "";
   const accent = /^#[0-9a-f]{6}$/iu.test(configuredAccent) ? configuredAccent : "rgb(var(--accent))";
   const invoiceStyle = { "--invoice-accent": accent } as CSSProperties;
-  const print = () => window.print();
+  const toast = useToast();
+  const print = () => { toast.show("Invoice downloaded"); window.print(); };
 
   return <>
     <style>{`@media print { @page { size: ${pageSize}; margin: ${pageMargin}; } }`}</style>
@@ -198,11 +199,12 @@ export function Invoice({ sale, brandLogos, onBack, onNewSale }: InvoiceProps) {
       </div>
 
       <section className="invoice-phone-preview" aria-label="Invoice preview" style={invoiceStyle}>
-        <InvoiceDocument model={model} brandLogos={brandLogos} />
-        <div className="invoice-phone-actions no-print">
+         <InvoiceDocument model={model} brandLogos={brandLogos} />
+         <div className="invoice-phone-actions no-print">
+          <Button className="invoice-phone-action" variant="secondary" type="button" onClick={onBack}>Back</Button>
           <Button className="invoice-phone-action" variant="secondary" type="button" onClick={print}>Print</Button>
           <ShareInvoiceButton sale={sale} brandLogos={brandLogos} className="invoice-phone-action invoice-phone-share" />
-        </div>
+         </div>
       </section>
     </main>
   </>;

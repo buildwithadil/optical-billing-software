@@ -642,6 +642,7 @@ const listSales: Handler<Env> = async (req, res) => {
   if (shopId) await assertShopAccess(req.env, actor.id, actor.role, shopId);
   const query = parsed.q ?? "";
   const searchMode = salesSearchMode(query);
+  const searchScope = parsed.match ?? "name_phone_invoice";
   const searchTerm = searchMode === "none" ? "" : query.trim();
   const status = parsed.status ?? null;
   const fromValue = parsed.from ?? null;
@@ -669,7 +670,7 @@ const listSales: Handler<Env> = async (req, res) => {
           AND (? IS NULL OR s.status = ?)
           AND (? IS NULL OR s.created_at >= ?)
           AND (? IS NULL OR (? = 1 AND s.created_at < ?) OR (? = 0 AND s.created_at <= ?))
-           AND (? = 0 OR (? = 1 AND (s.invoice_no LIKE ? ESCAPE '\\' OR c.phone LIKE ? ESCAPE '\\')) OR (? = 2 AND (s.invoice_no LIKE ? ESCAPE '\\' OR c.name LIKE ? COLLATE NOCASE ESCAPE '\\')))
+           AND (? = 0 OR (? = 1 AND (s.invoice_no LIKE ? ESCAPE '\\' OR (? = 0 AND c.phone LIKE ? ESCAPE '\\'))) OR (? = 2 AND (s.invoice_no LIKE ? ESCAPE '\\' OR c.name LIKE ? COLLATE NOCASE ESCAPE '\\')))
           AND (? IS NULL OR s.created_at < ? OR (s.created_at = ? AND s.id < ?))
        GROUP BY s.id, sh.name, c.name, c.phone
        ORDER BY s.created_at DESC, s.id DESC
@@ -678,10 +679,10 @@ const listSales: Handler<Env> = async (req, res) => {
     .bind(
       actor.role === "admin" ? 1 : 0, actor.id,
       shopId, shopId, status, status, from?.value ?? null, from?.value ?? null,
-      to?.value ?? null, to?.operator === "<" ? 1 : 0, to?.value ?? null, to?.operator === "<" ? 1 : 0, to?.value ?? null,
+       to?.value ?? null, to?.operator === "<" ? 1 : 0, to?.value ?? null, to?.operator === "<" ? 1 : 0, to?.value ?? null,
        searchMode === "none" ? 0 : searchMode === "digits" ? 1 : 2,
        searchMode === "none" ? 0 : searchMode === "digits" ? 1 : 2,
-       `%${escapeLike(searchTerm)}%`, `%${escapeLike(searchTerm)}%`,
+       `%${escapeLike(searchTerm)}%`, searchScope === "name_phone_invoice" ? 0 : 1, `%${escapeLike(searchTerm)}%`,
        searchMode === "text" ? 2 : 0,
        `%${escapeLike(searchTerm)}%`, `%${escapeLike(searchTerm)}%`,
       cursor?.created_at ?? null, cursor?.created_at ?? null, cursor?.created_at ?? null, cursor?.id ?? null,

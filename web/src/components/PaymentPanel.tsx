@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { rupeeTextSchema, type PaymentInput, type PublicShop } from "../../../shared/schemas";
 import { buildUpiLink } from "../../../shared/upi";
 import { formatINR, paiseToRupees } from "../../../shared/money";
-import { BottomBar, Button, Input, SegmentedControl } from "./ui";
+import { BottomBar, Button, Input, SegmentedControl, useToast } from "./ui";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 import { paymentTextFormSchema } from "../lib/form-schemas";
 
@@ -32,6 +32,7 @@ interface PaymentPanelProps {
   onDraftChange?: (draft: PaymentDraft) => void;
   onConfirm: (payment: PaymentPayload) => Promise<PaymentSubmissionResult>;
   onSkip?: () => void;
+  onBack?: () => void;
   confirmLabel?: string;
   sticky?: boolean;
 }
@@ -54,7 +55,7 @@ function clearPendingPayment(key: string | undefined): void {
 
 export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = false, isAdmin,
   pendingKey, defaultAmountPaise = totalPaise, busy = false, pending = null, error = null, initialDraft, onDraftChange, onConfirm,
-  onSkip, confirmLabel = "Record cash payment", sticky = false }: PaymentPanelProps) {
+  onSkip, onBack, confirmLabel = "Record cash payment", sticky = false }: PaymentPanelProps) {
   const [draft, setDraft] = useState<PaymentDraft>(() => initialDraft ?? {
     mode: defaultAmountPaise === totalPaise ? "full" : "advance", method: "cash", amountText: paiseToRupees(defaultAmountPaise), upiRef: ""
   });
@@ -64,6 +65,7 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
   const [qrError, setQrError] = useState<string | null>(null);
   const [qrReady, setQrReady] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const toast = useToast();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const confirmLock = useRef(false);
   const formId = useId();
@@ -125,7 +127,7 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
       if (amountPaise === null || amountPaise <= 0 || (method === "upi" && (!upiLink || qrReady !== upiLink))) return;
       const payment = input satisfies PaymentPayload;
       try { if (pendingKey) window.localStorage.setItem(pendingKey, JSON.stringify(payment)); }
-      catch { setLocalError("Device storage is unavailable. Enable local storage before recording this payment."); return; }
+      catch { setLocalError("Device storage is unavailable. Enable local storage before recording this payment."); toast.show("Something went wrong. Try again."); return; }
       setSavedPayment(payment);
       const result = await onConfirm(payment);
       if (result === "saved" || result === "rejected") {
@@ -149,6 +151,6 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
        {method === "upi" && hasUpi ? <Input {...validation.field("upi_ref")} label={<>UPI reference <span className="font-normal text-muted">(optional, 4–12 letters or digits)</span></>} controlSize="sm" maxLength={12} value={confirmedPayment?.upi_ref ?? draft.upiRef} onChange={(event) => update({ upiRef: event.target.value })} /> : null}
     </fieldset>
     {error || localError || confirmedPayment ? <p className="rounded-token border border-border bg-bg p-4 text-sm" role="alert">{error ?? localError ?? "A confirmed payment is waiting for a server response. Retry to check and finish it."}</p> : null}
-     {sticky ? <BottomBar label="Total" value={formatINR(totalPaise)} action={<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button>} /> : <div className="flex flex-wrap gap-3">{onSkip ? <Button variant="secondary" type="button" disabled={locked} onClick={onSkip}>Save unpaid</Button> : null}<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button></div>}
+      {sticky ? <BottomBar label="Total" value={formatINR(totalPaise)} action={<div className="flex items-center gap-2">{onBack ? <Button variant="secondary" type="button" disabled={locked} onClick={onBack}>Back</Button> : null}<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button></div>} /> : <div className="flex flex-wrap gap-3">{onSkip ? <Button variant="secondary" type="button" disabled={locked} onClick={onSkip}>Save unpaid</Button> : null}<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button></div>}
   </form>;
 }

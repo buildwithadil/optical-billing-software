@@ -4,14 +4,14 @@ import { formatINR } from "../../../shared/money";
 import { cancelSaleSchema, type PublicShop } from "../../../shared/schemas";
 import { PaymentPanel, type PaymentPayload, type PaymentSubmissionResult } from "../components/PaymentPanel";
 import { useAuth } from "../auth/AuthContext";
-import { ApiError, apiRequest, jsonRequest } from "../lib/api";
+import { apiErrorMessage, ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { cacheSale, deleteCachedSale, lensNameForItem, paymentCacheKey, readCachedSale, type SaleResponse } from "../lib/sales";
-import { Badge, Button, Input, Page, SegmentedControl, Textarea } from "../components/ui";
+import { Badge, Button, Input, Page, SegmentedControl, Textarea, useToast } from "../components/ui";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 import { refundTextFormSchema } from "../lib/form-schemas";
 
 function errorText(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Unable to reach the Worker. Please try again.";
+  return apiErrorMessage(error);
 }
 
 function displayDate(value: string): string {
@@ -40,6 +40,7 @@ export function SaleDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { shops, user } = useAuth();
+  const toast = useToast();
   const [sale, setSale] = useState<SaleResponse | null>(null);
   const [loading, setLoading] = useState(() => !sale);
   const [busy, setBusy] = useState(false);
@@ -69,13 +70,14 @@ export function SaleDetailPage() {
       if (caught instanceof ApiError) {
         if ([401, 403, 404].includes(caught.status)) deleteCachedSale(currentUser.id, id);
         setSale(null);
-        setError(caught.status === 403 ? "You do not have access to this sale." : caught.status === 404 ? "This sale was not found." : caught.message);
+        setError(errorText(caught));
       } else {
         const cached = readCachedSale(currentUser.id, id);
         if (cached) {
           setSale(cached);
-          setError("Offline copy · values are from the saved sale snapshot");
-        } else setError(errorText(caught));
+           setError(null);
+           toast.showError(caught);
+        } else { setError(errorText(caught)); toast.showError(caught); }
       }
     } finally {
       setLoading(false);
@@ -97,8 +99,9 @@ export function SaleDetailPage() {
     setBusy(true); setError(null);
     try {
       applySale(await jsonRequest<SaleResponse>(`/api/sales/${sale.id}/payments`, "POST", payment));
+      toast.show("Payment saved");
       return "saved";
-    } catch (caught) { if (caught instanceof ApiError && [401, 403, 404].includes(caught.status)) { deleteCachedSale(user.id, sale.id); setSale(null); } setError(errorText(caught)); return caught instanceof ApiError ? "rejected" : "retry"; } finally { setBusy(false); }
+    } catch (caught) { if (caught instanceof ApiError && [401, 403, 404].includes(caught.status)) { deleteCachedSale(user.id, sale.id); setSale(null); } setError(caught instanceof ApiError && caught.fields ? errorText(caught) : null); toast.showError(caught); return caught instanceof ApiError ? "rejected" : "retry"; } finally { setBusy(false); }
   }
 
   async function cancel() {
@@ -110,7 +113,8 @@ export function SaleDetailPage() {
       applySale(await jsonRequest<SaleResponse>(`/api/sales/${sale.id}/cancel`, "POST", input));
       setSheet(null);
       setCancelReason("");
-    } catch (caught) { cancelValidation.acceptServerError(caught); if (caught instanceof ApiError && [401, 403, 404].includes(caught.status)) { deleteCachedSale(user.id, sale.id); setSale(null); } setError(errorText(caught)); } finally { setBusy(false); }
+      toast.show("Sale cancelled");
+    } catch (caught) { cancelValidation.acceptServerError(caught); if (caught instanceof ApiError && [401, 403, 404].includes(caught.status)) { deleteCachedSale(user.id, sale.id); setSale(null); } setError(caught instanceof ApiError && caught.fields ? errorText(caught) : null); toast.showError(caught); } finally { setBusy(false); }
   }
 
   async function refund() {
@@ -123,7 +127,8 @@ export function SaleDetailPage() {
       setSheet(null);
       setRefundAmount("");
       setRefundReason(""); setRefundRef(""); setRefundId(crypto.randomUUID());
-    } catch (caught) { refundValidation.acceptServerError(caught); if (caught instanceof ApiError && [401, 403, 404].includes(caught.status)) { deleteCachedSale(user.id, sale.id); setSale(null); } setError(errorText(caught)); } finally { setBusy(false); }
+      toast.show("Payment refunded");
+    } catch (caught) { refundValidation.acceptServerError(caught); if (caught instanceof ApiError && [401, 403, 404].includes(caught.status)) { deleteCachedSale(user.id, sale.id); setSale(null); } setError(caught instanceof ApiError && caught.fields ? errorText(caught) : null); toast.showError(caught); } finally { setBusy(false); }
   }
 
   if (loading || !sale || !shop || !user) return <main className="mx-auto max-w-3xl px-5 py-12 text-sm text-muted">{error ?? "Loading sale…"}</main>;
@@ -131,7 +136,6 @@ export function SaleDetailPage() {
   return <Page width="form" className="py-8 pb-14 sm:py-12">
     <div className="flex flex-wrap items-center justify-between gap-3"><Button variant="ghost" type="button" onClick={() => navigate(-1)}>Back</Button><Button variant="secondary" type="button" onClick={() => navigate(`/invoice/${sale.id}`)}>Print / Save PDF</Button></div>
      <div className="mt-5 flex flex-wrap items-start justify-between gap-4"><div><p className="text-sm text-muted">{shop.name}</p><h1 className="mt-1 font-display text-3xl font-bold tracking-tight">{sale.invoice_no}</h1><p className="mt-2 text-sm text-muted">{sale.customer_snapshot.name} · {sale.customer_snapshot.phone}</p><p className="mt-1 text-sm text-muted">Billed by: {sale.shop_snapshot.billed_by ?? "Unknown"}</p></div>{statusBadge(sale.payment_status)}</div>
-    {error ? <p className="mt-5 rounded-token bg-danger/10 px-4 py-3 text-sm text-danger" role="alert">{error}</p> : null}
      <section className="mt-8 rounded-token border border-border bg-surface p-6"><h2 className="text-lg font-semibold">Items</h2><div className="mt-4 divide-y divide-border">{sale.items.map((item) => <div className="flex justify-between gap-4 py-3 text-sm" key={item.id}><div><p className="font-medium">{item.category_name} × {item.qty}</p>{item.name !== item.category_name ? <p className="text-xs text-muted">{item.name}</p> : null}{lensNameForItem(item) ? <p className="text-xs text-muted">{lensNameForItem(item)}</p> : null}</div><span className="font-medium">{formatINR(item.line_total_paise)}</span></div>)}</div><div className="mt-4 flex justify-between border-t border-border pt-4"><span className="font-medium">Total</span><span className="text-lg font-semibold">{formatINR(sale.total_paise)}</span></div>{sale.discount_paise > 0 ? <p className="mt-2 text-right text-sm text-muted">Discount {formatINR(sale.discount_paise)}</p> : null}</section>
      <section className="mt-6 rounded-token border border-rule bg-surface p-6"><div className="flex items-center justify-between gap-4"><h2 className="font-display text-xl font-bold">Payments</h2><div className="text-right text-sm"><p className="text-muted">Paid {formatINR(sale.paid_paise)}</p><p className="font-semibold">Balance {formatINR(sale.balance_paise)}</p></div></div><div className="mt-4 divide-y divide-rule">{sale.payments.length === 0 ? <p className="py-3 text-sm text-muted">No payments recorded.</p> : sale.payments.map((payment) => <div className="flex items-center justify-between gap-4 py-3 text-sm" key={payment.id}><div><p className="font-medium capitalize">{payment.kind} · {payment.method.toUpperCase()}</p><p className="text-xs text-muted">{displayDate(payment.received_at)} · Received by: {payment.received_by}{payment.upi_ref ? ` · UTR ${payment.upi_ref}` : ""}</p></div><span className="font-medium text-fg">{payment.kind === "refund" ? "−" : "+"}{formatINR(payment.amount_paise)}</span></div>)}</div>{sale.status === "active" && sale.balance_paise > 0 ? <div className="mt-5 border-t border-rule pt-5"><h3 className="font-medium">Collect balance</h3><PaymentPanel key={`${sale.id}-${sale.balance_paise}`} shop={shop} totalPaise={sale.balance_paise} defaultAmountPaise={sale.balance_paise} fixedAmount isAdmin={user?.role === "admin"} busy={busy} error={error} pendingKey={paymentCacheKey("balance", user.id, sale.shop_id, sale.id)} invoiceNote={sale.invoice_no} onConfirm={collectBalance} confirmLabel="Record cash payment" /></div> : null}</section>
     {sale.status === "cancelled" && sale.cancel_reason ? <p className="mt-5 rounded-token bg-muted/10 px-4 py-3 text-sm text-muted">Cancellation reason: {sale.cancel_reason}</p> : null}
