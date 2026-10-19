@@ -40,6 +40,8 @@ interface SaleSummaryRow {
   created_at: string;
 }
 
+type SaleSummaryBaseRow = SaleSummaryRow;
+
 interface PrescriptionRow {
   id: string;
   customer_id: string;
@@ -222,22 +224,31 @@ const getCustomer: Handler<Env> = async (req, res) => {
   const customer = await findCustomer(req.env, req.params.id);
   if (!customer) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
 
-  const [sales, prescriptions] = await Promise.all([
+  const parsed = parseQuery(req, customerListQuerySchema);
+  const cursor = parsed.cursor ? decodeCursor(parsed.cursor) : null;
+  const accessClause = actor.role === "shopkeeper"
+    ? " AND EXISTS (SELECT 1 FROM user_shops AS customer_access WHERE customer_access.user_id = ? AND customer_access.shop_id = s.shop_id)"
+    : "";
+  const salesBindings: unknown[] = [customer.id];
+  if (actor.role === "shopkeeper") salesBindings.push(actor.id);
+  if (cursor) salesBindings.push(cursor.created_at, cursor.created_at, cursor.id);
+  salesBindings.push(26);
+  const [sales, totals, prescriptions] = await Promise.all([
     req.env.DB.prepare(
-      `SELECT s.id, s.invoice_no, s.shop_id, sh.name AS shop_name, s.status, s.total_paise, s.delivery_date,
-             COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END), 0) AS paid_paise,
-              s.created_at
+      `SELECT s.id, s.invoice_no, s.shop_id, sh.name AS shop_name, s.status, s.total_paise, s.paid_paise, s.delivery_date, s.created_at
        FROM sales AS s
        INNER JOIN shops AS sh ON sh.id = s.shop_id
-       LEFT JOIN payments AS p ON p.sale_id = s.id
-       WHERE s.customer_id = ?
-         AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS customer_access WHERE customer_access.user_id = ? AND customer_access.shop_id = s.shop_id))
-       GROUP BY s.id, s.invoice_no, s.shop_id, sh.name, s.status, s.total_paise, s.delivery_date, s.created_at
+       WHERE s.customer_id = ?${accessClause}${cursor ? " AND (s.created_at < ? OR (s.created_at = ? AND s.id < ?))" : ""}
        ORDER BY s.created_at DESC, s.id DESC
-       LIMIT 100`
+       LIMIT ?`
     )
-      .bind(customer.id, actor.role === "admin" ? 1 : 0, actor.role === "shopkeeper" ? actor.id : "")
-      .all<SaleSummaryRow>(),
+      .bind(...salesBindings)
+      .all<SaleSummaryBaseRow>(),
+    req.env.DB.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN s.status = 'active' THEN s.total_paise - s.paid_paise ELSE 0 END), 0) AS dues_paise
+       FROM sales AS s
+       WHERE s.customer_id = ?${accessClause}`
+    ).bind(...([customer.id, ...(actor.role === "shopkeeper" ? [actor.id] : [])])).first<{ dues_paise: number }>(),
     req.env.DB
       .prepare(
         `SELECT id, customer_id, rx_date, r_sph, r_cyl, r_axis, r_add, l_sph, l_cyl, l_axis, l_add,
@@ -252,18 +263,19 @@ const getCustomer: Handler<Env> = async (req, res) => {
       .all<PrescriptionRow>()
   ]);
 
-  let duesPaise = 0;
-  const saleResponse = sales.results.map((sale) => {
+  const pageRows = sales.results.length > 25 ? sales.results.slice(0, 25) : sales.results;
+  const saleResponse = pageRows.map((sale) => {
     const summary = paymentSummary(sale.total_paise, sale.paid_paise, sale.status);
-    if (sale.status === "active") duesPaise += summary.balance_paise;
-    return { ...sale, ...summary };
+    return Object.assign({}, sale, summary);
   });
+  const last = pageRows.at(-1);
 
   res.json({
     customer: customerResponse(customer),
     sales: saleResponse,
     prescriptions: prescriptions.results.map(prescriptionResponse),
-    dues_paise: duesPaise
+    dues_paise: totals?.dues_paise ?? 0,
+    next_cursor: sales.results.length > 25 && last ? encodeCursor(last.created_at, last.id) : null
   });
 };
 

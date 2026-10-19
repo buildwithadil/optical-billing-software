@@ -82,6 +82,20 @@ function shopAccessBindings(actor: { id: string; role: string }, shopId: string 
   return [actor.role === "admin" ? 1 : 0, actor.id, shopId, shopId];
 }
 
+function accessibleShopPredicate(actor: { id: string; role: string }, alias: string, shopId: string | null): { sql: string; bindings: unknown[] } {
+  const bindings: unknown[] = [];
+  const clauses: string[] = [];
+  if (shopId) {
+    clauses.push(`${alias}.shop_id = ?`);
+    bindings.push(shopId);
+  }
+  if (actor.role !== "admin") {
+    clauses.push(`EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = ${alias}.shop_id)`);
+    bindings.push(actor.id);
+  }
+  return { sql: clauses.length ? ` AND ${clauses.join(" AND ")}` : "", bindings };
+}
+
 const daySummary: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
@@ -93,37 +107,40 @@ const daySummary: Handler<Env> = async (req, res) => {
   const shopId = parsed.shop ?? null;
   if (shopId) await assertShopAccess(req.env, actor.id, actor.role, shopId);
 
-  const saleBindings = [range.from, range.to, ...shopAccessBindings(actor, shopId)];
-  const paymentBindings = [range.from, range.to, ...shopAccessBindings(actor, shopId)];
-  const dueBindings = [range.to, range.to, ...shopAccessBindings(actor, shopId)];
+  const paymentScope = accessibleShopPredicate(actor, "s", shopId);
+  const dueScope = accessibleShopPredicate(actor, "s", shopId);
+  const salesSql = shopId
+    ? `SELECT s.shop_id, sh.name AS shop_name, COUNT(*) AS sale_count, COALESCE(SUM(s.total_paise), 0) AS total_billed_paise
+         FROM sales AS s INNER JOIN shops AS sh ON sh.id = s.shop_id
+        WHERE s.status = 'active' AND s.shop_id = ? AND s.created_at >= ? AND s.created_at < ?
+          ${actor.role === "shopkeeper" ? "AND EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id)" : ""}
+        GROUP BY s.shop_id, sh.name ORDER BY sh.name COLLATE NOCASE LIMIT 100`
+    : `SELECT s.shop_id, sh.name AS shop_name, COUNT(*) AS sale_count, COALESCE(SUM(s.total_paise), 0) AS total_billed_paise
+         FROM sales AS s INNER JOIN shops AS sh ON sh.id = s.shop_id
+        WHERE s.status = 'active' AND s.created_at >= ? AND s.created_at < ?
+          ${actor.role === "shopkeeper" ? "AND EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id)" : ""}
+        GROUP BY s.shop_id, sh.name ORDER BY sh.name COLLATE NOCASE LIMIT 100`;
+  const salesBindings = shopId
+    ? [shopId, range.from, range.to, ...(actor.role === "shopkeeper" ? [actor.id] : [])]
+    : [range.from, range.to, ...(actor.role === "shopkeeper" ? [actor.id] : [])];
+  const paymentSql = `SELECT s.shop_id,
+         COALESCE(SUM(CASE WHEN p.kind <> 'refund' AND p.method = 'cash' THEN p.amount_paise ELSE 0 END), 0) AS cash_received_paise,
+         COALESCE(SUM(CASE WHEN p.kind <> 'refund' AND p.method = 'upi' THEN p.amount_paise ELSE 0 END), 0) AS upi_received_paise,
+         COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN p.amount_paise ELSE 0 END), 0) AS refunds_paise,
+         COALESCE(SUM(CASE WHEN p.kind = 'balance' THEN p.amount_paise ELSE 0 END), 0) AS dues_collected_paise
+        FROM payments AS p INDEXED BY idx_payments_date
+        CROSS JOIN sales AS s ON s.id = p.sale_id
+       WHERE p.received_at >= ? AND p.received_at < ?${paymentScope.sql}
+       GROUP BY s.shop_id LIMIT 100`;
+  const paymentBindings = [range.from, range.to, ...paymentScope.bindings];
+  const dueBindings = [range.to, ...dueScope.bindings];
 
   const [sales, payments, dues, shops] = await Promise.all([
-    req.env.DB.prepare(
-       `SELECT s.shop_id, sh.name AS shop_name, COUNT(*) AS sale_count, COALESCE(SUM(s.total_paise), 0) AS total_billed_paise
-        FROM sales AS s INNER JOIN shops AS sh ON sh.id = s.shop_id
-        WHERE s.status = 'active' AND s.created_at >= ? AND s.created_at < ?
-          AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
-          AND (? IS NULL OR s.shop_id = ?)
-       GROUP BY s.shop_id, sh.name ORDER BY sh.name COLLATE NOCASE LIMIT 100`
-    ).bind(...saleBindings).all<Pick<ShopReportRow, "shop_id" | "shop_name" | "sale_count" | "total_billed_paise">>(),
-    req.env.DB.prepare(
-       `SELECT s.shop_id,
-        COALESCE(SUM(CASE WHEN p.kind <> 'refund' AND p.method = 'cash' THEN p.amount_paise ELSE 0 END), 0) AS cash_received_paise,
-        COALESCE(SUM(CASE WHEN p.kind <> 'refund' AND p.method = 'upi' THEN p.amount_paise ELSE 0 END), 0) AS upi_received_paise,
-        COALESCE(SUM(CASE WHEN p.kind = 'refund' THEN p.amount_paise ELSE 0 END), 0) AS refunds_paise,
-        COALESCE(SUM(CASE WHEN p.kind = 'balance' THEN p.amount_paise ELSE 0 END), 0) AS dues_collected_paise
-       FROM payments AS p INNER JOIN sales AS s ON s.id = p.sale_id
-         WHERE p.received_at >= ? AND p.received_at < ?
-          AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
-          AND (? IS NULL OR s.shop_id = ?)
-       GROUP BY s.shop_id LIMIT 100`
-    ).bind(...paymentBindings).all<Pick<ShopReportRow, "shop_id" | "cash_received_paise" | "upi_received_paise" | "refunds_paise" | "dues_collected_paise">>(),
-    req.env.DB.prepare(
-       `SELECT s.shop_id, COALESCE(SUM(s.total_paise - COALESCE((SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END)
-         FROM payments AS p WHERE p.sale_id = s.id AND p.received_at < ?), 0)), 0) AS balance_due_paise
-        FROM sales AS s WHERE s.status = 'active' AND s.created_at < ?
-          AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
-          AND (? IS NULL OR s.shop_id = ?)
+     req.env.DB.prepare(salesSql).bind(...salesBindings).all<Pick<ShopReportRow, "shop_id" | "shop_name" | "sale_count" | "total_billed_paise">>(),
+     req.env.DB.prepare(paymentSql).bind(...paymentBindings).all<Pick<ShopReportRow, "shop_id" | "cash_received_paise" | "upi_received_paise" | "refunds_paise" | "dues_collected_paise">>(),
+     req.env.DB.prepare(
+       `SELECT s.shop_id, COALESCE(SUM(s.total_paise - s.paid_paise), 0) AS balance_due_paise
+         FROM sales AS s WHERE s.status = 'active' AND s.paid_paise < s.total_paise AND s.created_at < ?${dueScope.sql}
        GROUP BY s.shop_id LIMIT 100`
       ).bind(...dueBindings).all<Pick<ShopReportRow, "shop_id" | "balance_due_paise">>(),
     req.env.DB.prepare(
@@ -172,14 +189,15 @@ const dues: Handler<Env> = async (req, res) => {
   if (shopId) await assertShopAccess(req.env, actor.id, actor.role, shopId);
   const bindings = shopAccessBindings(actor, shopId);
   const rows = await req.env.DB.prepare(
-      `SELECT customer_id, customer_name, customer_phone, SUM(balance_paise) AS due_paise, COUNT(*) AS sale_count
-     FROM (SELECT s.customer_id, c.name AS customer_name, c.phone AS customer_phone,
-       s.total_paise - COALESCE((SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END) FROM payments AS p WHERE p.sale_id = s.id), 0) AS balance_paise
-        FROM sales AS s INNER JOIN customers AS c ON c.id = s.customer_id WHERE s.status = 'active'
-          AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
-          AND (? IS NULL OR s.shop_id = ?)) AS balances
-     WHERE balance_paise > 0 GROUP BY customer_id, customer_name, customer_phone
-     ORDER BY due_paise DESC, customer_name COLLATE NOCASE LIMIT 100`
+      `SELECT s.customer_id, c.name AS customer_name, c.phone AS customer_phone,
+              SUM(s.total_paise - s.paid_paise) AS due_paise, COUNT(*) AS sale_count
+       FROM sales AS s
+       INNER JOIN customers AS c ON c.id = s.customer_id
+       WHERE s.status = 'active' AND s.paid_paise < s.total_paise
+         AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
+         AND (? IS NULL OR s.shop_id = ?)
+       GROUP BY s.customer_id, c.name, c.phone
+      ORDER BY due_paise DESC, customer_name COLLATE NOCASE LIMIT 100`
   ).bind(...bindings).all<DueRow>();
   res.json({ dues: rows.results });
 };

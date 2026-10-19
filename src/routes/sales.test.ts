@@ -47,6 +47,7 @@ const sale = {
   igst_paise: 0,
   round_off_paise: 0,
   total_paise: 1000,
+  paid_paise: 0,
   gst_applied: 0,
   tax_inclusive: 1,
   shop_snapshot: JSON.stringify({ name: "Legacy Shop", paper_size: "A4" }),

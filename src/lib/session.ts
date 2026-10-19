@@ -5,6 +5,7 @@ import { sha256Hex } from "./crypto";
 export const SESSION_COOKIE_NAME = "optical_session";
 export const ADMIN_SESSION_SECONDS = 7 * 24 * 60 * 60;
 export const SHOPKEEPER_SESSION_SECONDS = 30 * 24 * 60 * 60;
+export const SESSION_REFRESH_INTERVAL_SECONDS = 15 * 60;
 
 export type Role = "admin" | "shopkeeper";
 
@@ -110,11 +111,16 @@ export async function loadRequestSession(
 
   const role = row.role === "admin" ? "admin" : "shopkeeper";
   const expiresAt = new Date(now.getTime() + sessionDurationSeconds(role) * 1000).toISOString();
+  const lastSeenAt = Date.parse(row.last_seen_at);
+  const refreshDue = !Number.isFinite(lastSeenAt)
+    || now.getTime() - lastSeenAt >= SESSION_REFRESH_INTERVAL_SECONDS * 1000;
 
-  await req.env.DB
-    .prepare("UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?")
-    .bind(nowIso, expiresAt, tokenHash)
-    .run();
+  if (refreshDue) {
+    await req.env.DB
+      .prepare("UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?")
+      .bind(nowIso, expiresAt, tokenHash)
+      .run();
+  }
 
   const user: AuthUser = {
     id: row.id,
@@ -125,7 +131,7 @@ export async function loadRequestSession(
 
   res.cookie(SESSION_COOKIE_NAME, token, sessionCookieOptions(sessionDurationSeconds(role)));
 
-  return { token, tokenHash, user, expiresAt };
+  return { token, tokenHash, user, expiresAt: refreshDue ? expiresAt : row.expires_at };
 }
 
 export function setAuthenticatedUser(req: BlazeRequest<Env>, user: AuthUser): void {

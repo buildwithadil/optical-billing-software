@@ -119,7 +119,7 @@ Two roles: `admin` (super admin) and `shopkeeper`.
 ### 5.2 Payments (advance + balance)
 - Methods: `cash` or `upi` only.
 - A sale may be paid **in full** at creation, or with an **advance** (any amount from 0 < advance < total, or zero advance allowed), with the **balance** collected later.
-- `paid = SUM(payments)` (refunds subtract), `balance = total − paid`. **Never store paid/balance; always derive.** Status shown to users: `Paid` (balance 0), `Due` (balance > 0), `Cancelled`.
+- `paid = SUM(payments)` (refunds subtract), `balance = total − paid`. `sales.paid_paise` is a cached, reconciled read optimization; **payments remain the source of truth**, and the cache is updated atomically with every payment write. Status shown to users: `Paid` (balance 0), `Due` (balance > 0), `Cancelled`.
 - Payment `kind`: `full`, `advance`, `balance`, `refund`. The server sets it.
 - Payments are **append-only**. Fix mistakes with a reversing `refund` row (admin), never an edit.
 - Overpayment is rejected: amount must be ≤ current balance.
