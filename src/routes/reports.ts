@@ -140,7 +140,7 @@ const daySummary: Handler<Env> = async (req, res) => {
      req.env.DB.prepare(paymentSql).bind(...paymentBindings).all<Pick<ShopReportRow, "shop_id" | "cash_received_paise" | "upi_received_paise" | "refunds_paise" | "dues_collected_paise">>(),
      req.env.DB.prepare(
        `SELECT s.shop_id, COALESCE(SUM(s.total_paise - s.paid_paise), 0) AS balance_due_paise
-         FROM sales AS s WHERE s.status = 'active' AND s.created_at < ?${dueScope.sql}
+         FROM sales AS s WHERE s.status = 'active' AND s.paid_paise < s.total_paise AND s.created_at < ?${dueScope.sql}
        GROUP BY s.shop_id LIMIT 100`
       ).bind(...dueBindings).all<Pick<ShopReportRow, "shop_id" | "balance_due_paise">>(),
     req.env.DB.prepare(
