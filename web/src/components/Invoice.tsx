@@ -198,11 +198,12 @@ export function Invoice({ sale, brandLogos, onBack, onNewSale }: InvoiceProps) {
       </div>
 
       <section className="invoice-phone-preview" aria-label="Invoice preview" style={invoiceStyle}>
-        <InvoiceDocument model={model} brandLogos={brandLogos} />
-        <div className="invoice-phone-actions no-print">
+         <InvoiceDocument model={model} brandLogos={brandLogos} />
+         <div className="invoice-phone-actions no-print">
+          <Button className="invoice-phone-action" variant="secondary" type="button" onClick={onBack}>Back</Button>
           <Button className="invoice-phone-action" variant="secondary" type="button" onClick={print}>Print</Button>
           <ShareInvoiceButton sale={sale} brandLogos={brandLogos} className="invoice-phone-action invoice-phone-share" />
-        </div>
+         </div>
       </section>
     </main>
   </>;

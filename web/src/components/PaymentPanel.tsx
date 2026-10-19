@@ -32,6 +32,7 @@ interface PaymentPanelProps {
   onDraftChange?: (draft: PaymentDraft) => void;
   onConfirm: (payment: PaymentPayload) => Promise<PaymentSubmissionResult>;
   onSkip?: () => void;
+  onBack?: () => void;
   confirmLabel?: string;
   sticky?: boolean;
 }
@@ -54,7 +55,7 @@ function clearPendingPayment(key: string | undefined): void {
 
 export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = false, isAdmin,
   pendingKey, defaultAmountPaise = totalPaise, busy = false, pending = null, error = null, initialDraft, onDraftChange, onConfirm,
-  onSkip, confirmLabel = "Record cash payment", sticky = false }: PaymentPanelProps) {
+  onSkip, onBack, confirmLabel = "Record cash payment", sticky = false }: PaymentPanelProps) {
   const [draft, setDraft] = useState<PaymentDraft>(() => initialDraft ?? {
     mode: defaultAmountPaise === totalPaise ? "full" : "advance", method: "cash", amountText: paiseToRupees(defaultAmountPaise), upiRef: ""
   });
@@ -149,6 +150,6 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
        {method === "upi" && hasUpi ? <Input {...validation.field("upi_ref")} label={<>UPI reference <span className="font-normal text-muted">(optional, 4–12 letters or digits)</span></>} controlSize="sm" maxLength={12} value={confirmedPayment?.upi_ref ?? draft.upiRef} onChange={(event) => update({ upiRef: event.target.value })} /> : null}
     </fieldset>
     {error || localError || confirmedPayment ? <p className="rounded-token border border-border bg-bg p-4 text-sm" role="alert">{error ?? localError ?? "A confirmed payment is waiting for a server response. Retry to check and finish it."}</p> : null}
-     {sticky ? <BottomBar label="Total" value={formatINR(totalPaise)} action={<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button>} /> : <div className="flex flex-wrap gap-3">{onSkip ? <Button variant="secondary" type="button" disabled={locked} onClick={onSkip}>Save unpaid</Button> : null}<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button></div>}
+      {sticky ? <BottomBar label="Total" value={formatINR(totalPaise)} action={<div className="flex items-center gap-2">{onBack ? <Button variant="secondary" type="button" disabled={locked} onClick={onBack}>Back</Button> : null}<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button></div>} /> : <div className="flex flex-wrap gap-3">{onSkip ? <Button variant="secondary" type="button" disabled={locked} onClick={onSkip}>Save unpaid</Button> : null}<Button variant="primary" type="submit" disabled={busy || submitting || (!confirmedPayment && qrPending)} loading={busy || submitting}>{label}</Button></div>}
   </form>;
 }
