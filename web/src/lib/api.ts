@@ -18,6 +18,28 @@ export class ApiError extends Error {
   }
 }
 
+export function apiStatusMessage(status: number): string {
+  if (status === 400) return "Fix highlighted fields.";
+  if (status === 401) return "Session expired. Sign in again.";
+  if (status === 403) return "You don't have access to this.";
+  if (status === 404) return "Not found.";
+  if (status === 409) return "Conflict. Reload and try again.";
+  if (status === 422) return "Fix highlighted fields.";
+  if (status === 429) return "Too many attempts. Try again in a few minutes.";
+  if (status >= 500) return "Something went wrong. Try again.";
+  return "Something went wrong. Try again.";
+}
+
+export function apiErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) return apiStatusMessage(error.status);
+  if (error instanceof TypeError || (typeof navigator !== "undefined" && !navigator.onLine)) return "No connection. Try again.";
+  return "Something went wrong. Try again.";
+}
+
+function dispatchApiEvent(name: string, detail?: Record<string, unknown>): void {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
 function isApiErrorPayload(value: unknown): value is ApiErrorPayload {
   return typeof value === "object" && value !== null;
 }
@@ -31,11 +53,17 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     if (init.method?.toUpperCase() === "DELETE" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(path, {
-    ...init,
-    credentials: "same-origin",
-    headers
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...init,
+      credentials: "same-origin",
+      headers
+    });
+  } catch (caught) {
+    if (!(caught instanceof DOMException && caught.name === "AbortError")) dispatchApiEvent("optical-pos:network-error");
+    throw caught;
+  }
 
   if (response.status === 204) {
     return undefined as T;
@@ -51,9 +79,8 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   }
 
   if (!response.ok) {
-    if (response.status === 401 && !path.startsWith("/api/auth/")) {
-      window.dispatchEvent(new CustomEvent("optical-pos:session-expired"));
-    }
+    if (response.status === 401 && (!path.startsWith("/api/auth/") || path === "/api/auth/me")) dispatchApiEvent("optical-pos:session-expired");
+    else dispatchApiEvent("optical-pos:api-error", { status: response.status, fields: isApiErrorPayload(payload) ? payload.fields : undefined });
     throw new ApiError(
       response.status,
       isApiErrorPayload(payload) ? payload : { error: "Request failed", code: "REQUEST_FAILED" }

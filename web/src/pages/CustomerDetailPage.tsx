@@ -2,22 +2,22 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { customerDetailSchema, customerSchema, customerPatchSchema, type CustomerDetail } from "../../../shared/schemas";
 import { formatINR } from "../../../shared/money";
-import { ApiError, apiRequest, jsonRequest } from "../lib/api";
+import { apiErrorMessage, ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { formatAxis, formatRxValue, type PrescriptionInput } from "../../../shared/rx";
 import { RxForm, emptyPrescription } from "../components/RxForm";
-import { Badge, Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton, Textarea } from "../components/ui";
+import { Badge, Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton, Textarea, useToast } from "../components/ui";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 import { diffFormValues } from "../lib/form-validation";
 
 function displayDate(value: string): string { return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(value)); }
-function errorText(error: unknown): string { if (error instanceof ApiError) { const fields = error.fields ? Object.values(error.fields).join(" ") : ""; return fields ? `${error.message}: ${fields}` : error.message; } return "Unable to load this customer. Please try again."; }
+function errorText(error: unknown): string { if (error instanceof ApiError && error.fields) return Object.values(error.fields).join(" "); return apiErrorMessage(error); }
 
 export function CustomerDetailPage() {
-  const { id } = useParams(); const navigate = useNavigate(); const [detail, setDetail] = useState<CustomerDetail | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [editing, setEditing] = useState(false); const [addingRx, setAddingRx] = useState(false); const [saving, setSaving] = useState(false); const [serverError, setServerError] = useState<string | null>(null); const [tab, setTab] = useState<"sales" | "prescriptions" | "details">("sales");
-  async function load() { if (!id) return; setLoading(true); setError(null); try { setDetail(customerDetailSchema.parse(await apiRequest<unknown>(`/api/customers/${id}`))); } catch (caught) { setError(errorText(caught)); } finally { setLoading(false); } }
+  const { id } = useParams(); const navigate = useNavigate(); const toast = useToast(); const [detail, setDetail] = useState<CustomerDetail | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState<string | null>(null); const [editing, setEditing] = useState(false); const [addingRx, setAddingRx] = useState(false); const [saving, setSaving] = useState(false); const [serverError, setServerError] = useState<string | null>(null); const [tab, setTab] = useState<"sales" | "prescriptions" | "details">("sales");
+  async function load() { if (!id) return; setLoading(true); setError(null); try { setDetail(customerDetailSchema.parse(await apiRequest<unknown>(`/api/customers/${id}`))); } catch (caught) { setError(errorText(caught)); toast.showError(caught); } finally { setLoading(false); } }
   useEffect(() => { void load(); }, [id]);
-  async function saveCustomer(next: Partial<CustomerDetail["customer"]>) { if (!id || !detail) return; setSaving(true); setServerError(null); try { const updated = customerSchema.parse(await jsonRequest<unknown>(`/api/customers/${id}`, "PATCH", next)); setDetail({ ...detail, customer: updated }); setEditing(false); } catch (caught) { setServerError(errorText(caught)); } finally { setSaving(false); } }
-  async function savePrescription(value: PrescriptionInput) { if (!id) return; setSaving(true); setServerError(null); try { await jsonRequest(`/api/customers/${id}/prescriptions`, "POST", value); setAddingRx(false); await load(); } catch (caught) { setServerError(errorText(caught)); } finally { setSaving(false); } }
+  async function saveCustomer(next: Partial<CustomerDetail["customer"]>) { if (!id || !detail) return; setSaving(true); setServerError(null); try { const updated = customerSchema.parse(await jsonRequest<unknown>(`/api/customers/${id}`, "PATCH", next)); setDetail({ ...detail, customer: updated }); setEditing(false); toast.show("Customer saved"); } catch (caught) { setServerError(caught instanceof ApiError && caught.fields ? errorText(caught) : null); toast.showError(caught); } finally { setSaving(false); } }
+  async function savePrescription(value: PrescriptionInput) { if (!id) return; setSaving(true); setServerError(null); try { await jsonRequest(`/api/customers/${id}/prescriptions`, "POST", value); setAddingRx(false); toast.show("Prescription saved"); await load(); } catch (caught) { setServerError(caught instanceof ApiError && caught.fields ? errorText(caught) : null); toast.showError(caught); } finally { setSaving(false); } }
   if (loading) return <Page width="list" className="py-10"><Skeleton className="h-8 w-48" /><Skeleton className="mt-4 h-32" /></Page>;
   if (error || !detail) return <Page width="form" className="py-10"><section className="border border-danger/30 bg-danger/10 p-5"><p className="text-sm text-danger">{error ?? "Customer not found"}</p><Button className="mt-4" variant="ghost" type="button" onClick={() => navigate("/customers")}>Back to customers</Button></section></Page>;
   const { customer, sales, prescriptions, dues_paise } = detail;

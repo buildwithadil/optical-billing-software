@@ -8,7 +8,7 @@ import {
   type PublicShop,
   type PublicUser
 } from "../../../shared/schemas";
-import { ApiError, apiRequest, jsonRequest } from "../lib/api";
+import { apiErrorMessage, ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { clearPrivateCaches } from "../lib/sales";
 
 export type AuthStatus = "loading" | "setup" | "unauthenticated" | "authenticated" | "error";
@@ -76,8 +76,7 @@ function clearAuthCaches(): void {
 }
 
 function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  return "Unable to reach the Worker. Please try again.";
+  return apiErrorMessage(error);
 }
 
 function validateMe(payload: unknown): AuthMeResponse {
@@ -205,7 +204,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearPrivateCaches();
       clearAuthCaches();
       setStatus("unauthenticated");
-      setError("Your session expired. Sign in again; your saved sale draft is still on this device.");
+      setError("Session expired. Sign in again.");
     }
     window.addEventListener("optical-pos:session-expired", expireSession);
     return () => window.removeEventListener("optical-pos:session-expired", expireSession);

@@ -1,17 +1,15 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { customerCreateSchema, customerListQuerySchema, customerListResponseSchema, type Customer } from "../../../shared/schemas";
-import { ApiError, apiRequest, jsonRequest } from "../lib/api";
+import { apiErrorMessage, apiRequest, jsonRequest } from "../lib/api";
 import { customerPrefill, type CustomerFormField } from "../lib/customerPrefill";
-import { Button, EmptyState, Input, ListRow, Page, SearchField, Skeleton } from "../components/ui";
+import { Button, EmptyState, Input, ListRow, Page, SearchField, Skeleton, useToast } from "../components/ui";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 
-function errorText(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  return "Unable to load customers. Please try again.";
-}
+function errorText(error: unknown): string { return apiErrorMessage(error); }
 
 export function CustomersPage() {
+  const toast = useToast();
   const [query, setQuery] = useState("");
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +39,7 @@ export function CustomersPage() {
           if (!cancelled) setCustomers(customerListResponseSchema.parse(payload).customers);
         })
         .catch((caught: unknown) => {
-          if (!cancelled) setError(errorText(caught));
+          if (!cancelled) { setError(errorText(caught)); toast.showError(caught); }
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -68,10 +66,12 @@ export function CustomersPage() {
       setNewName("");
       setNewPhone("");
       setAdding(false);
+      toast.show("Customer added");
       validation.reset();
     } catch (caught) {
       validation.acceptServerError(caught);
       setError(errorText(caught));
+      toast.showError(caught);
     } finally {
       setSaving(false);
     }
@@ -96,7 +96,7 @@ export function CustomersPage() {
       {adding ? <form {...validation.formProps} className="mt-8 rounded-token border border-rule bg-surface p-5" onSubmit={(event) => void addCustomer(event)}><h2 className="font-display text-lg font-bold">New customer</h2><div className="mt-4 grid gap-4 sm:grid-cols-2"><Input {...validation.field("name")} id="customer-page-add-name" label="Name" maxLength={60} required value={newName} onChange={(event) => setNewName(event.target.value)} /><Input {...validation.field("phone")} id="customer-page-add-phone" label="Phone" phone required inputMode="numeric" maxLength={10} value={newPhone} onChange={(event) => setNewPhone(event.target.value)} /></div><Button className="mt-5" variant="primary" type="submit" loading={saving}>Add customer</Button></form> : null}
 
       <form {...searchValidation.formProps} className="mt-8" onSubmit={(event) => { event.preventDefault(); searchValidation.validate(); }}><SearchField {...searchValidation.field("q")} id="customer-list-search" label="Search customers" placeholder="Name or phone" value={query} onChange={(event) => setQuery(event.target.value)} /></form>
-      {error ? <div className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-5 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3 px-0 underline" size="inline" variant="link" type="button" onClick={() => setQuery((current) => current)}>Try again</Button></div> : null}
+      {error ? <Button className="mt-6" variant="secondary" size="sm" type="button" onClick={() => setQuery((current) => current)}>Try again</Button> : null}
       {loading ? <div className="mt-6 space-y-1" aria-live="polite">{[1, 2, 3, 4].map((item) => <Skeleton className="h-16" key={item} />)}</div> : null}
       {!loading && !error && customers.length === 0 ? <div className="mt-6"><EmptyState title={query ? "No customers found" : "No customers yet"} description="Add a customer with only their name and phone." /></div> : null}
        {!loading && !error && customers.length > 0 ? <div className="mt-6">{customers.map((customer) => <ListRow key={customer.id} href={`/customers/${customer.id}`} title={customer.name} subtitle={customer.phone} />)}</div> : null}

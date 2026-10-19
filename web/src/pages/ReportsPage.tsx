@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { formatINR } from "../../../shared/money";
 import { ApiError, apiRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
-import { Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton } from "../components/ui";
+import { Button, EmptyState, Input, ListRow, MoneyText, Page, Skeleton, useToast } from "../components/ui";
 import { reportQuerySchema } from "../../../shared/schemas";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 
@@ -39,6 +39,7 @@ export function ReportsPage() {
 }
 
 function ReportResults({ shopId, from, to }: { shopId: string; from: string; to: string }) {
+  const toast = useToast();
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -52,15 +53,15 @@ function ReportResults({ shopId, from, to }: { shopId: string; from: string; to:
     const params = new URLSearchParams({ shop: shopId, from, to });
     void apiRequest<ReportResponse>(`/api/reports/day?${params}`, { signal: controller.signal })
       .then((response) => { if (!controller.signal.aborted) setReport(response); })
-      .catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught instanceof ApiError ? caught.message : "Reports could not be loaded."); })
+       .catch((caught: unknown) => { if (!controller.signal.aborted) { setError(caught instanceof ApiError ? caught.message : "Reports could not be loaded."); toast.showError(caught); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [shopId, from, to, retryKey]);
+   }, [shopId, from, to, retryKey, toast]);
 
   const metrics = report ? [["Billed", report.totals.total_billed_paise], ["Cash", report.totals.cash_received_paise], ["UPI", report.totals.upi_received_paise], ["Refunds", report.totals.refunds_paise], ["Dues collected", report.totals.dues_collected_paise], ["Balance due", report.totals.balance_due_paise]] as const : [];
 
   return <>
-    {error ? <section className="mt-6 rounded-token border border-danger/30 bg-danger/10 p-5 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3" type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</Button></section> : null}
+     {error ? <Button className="mt-6" variant="secondary" size="sm" type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</Button> : null}
     {loading ? <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Loading report">{[1, 2, 3, 4, 5, 6].map((item) => <Skeleton className="h-24" key={item} />)}</div> : null}
     {!loading && report ? <>
       <section className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">{metrics.map(([label, value]) => <div className="border border-rule bg-surface p-4" key={label}><p className="text-[13px] text-muted">{label}</p><p className="mt-2 font-display text-2xl font-bold"><MoneyText paise={value} /></p></div>)}</section>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { ApiError, apiRequest } from "../lib/api";
-import { Badge, Button, EmptyState, Input, MoneyText, Page, SearchField, SegmentedControl, Skeleton } from "../components/ui";
+import { Badge, Button, EmptyState, Input, MoneyText, Page, SearchField, SegmentedControl, Skeleton, useToast } from "../components/ui";
 import { saleListQuerySchema } from "../../../shared/schemas";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 
@@ -47,6 +47,7 @@ export function SalesPage() {
 }
 
 function SalesList({ shopId, query, status, date }: { shopId: string; query: string; status: "all" | "Due" | "Paid"; date: string }) {
+  const toast = useToast();
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -71,16 +72,16 @@ function SalesList({ shopId, query, status, date }: { shopId: string; query: str
            setSales((current) => cursor ? [...current, ...filtered] : filtered);
           setNextCursor(response.next_cursor);
         })
-        .catch((caught: unknown) => { if (!controller.signal.aborted) setError(caught instanceof ApiError ? caught.message : "Sales could not be loaded."); })
+         .catch((caught: unknown) => { if (!controller.signal.aborted) { setError(caught instanceof ApiError ? caught.message : "Sales could not be loaded."); toast.showError(caught); } })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, query && !cursor ? 300 : 0);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [shopId, query, status, date, cursor, retryKey]);
+   }, [shopId, query, status, date, cursor, retryKey, toast]);
 
   return <section className="mt-6" aria-label="Sales list" aria-busy={loading}>
     {!loading && !error && sales.length > 0 ? <div className="border-y border-rule"><div className="hidden grid-cols-[1.1fr_1.3fr_1fr_1fr_1fr_100px] gap-4 border-b border-rule px-4 py-3 text-xs font-medium text-muted md:grid"><span>Invoice</span><span>Customer</span><span>Date</span><span>Total</span><span>Balance</span><span>Status</span></div>{sales.map((sale) => <Link className="grid min-h-16 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 border-b border-rule px-1 py-3 last:border-b-0 hover:bg-surface md:grid-cols-[1.1fr_1.3fr_1fr_1fr_1fr_100px] md:px-4" key={sale.id} to={`/sales/${sale.id}`}><span className="font-medium">{sale.invoice_no}</span><span className="min-w-0 truncate text-sm md:text-base">{sale.customer_name}<span className="block text-xs text-muted md:hidden">{sale.customer_phone} · {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(sale.created_at))}</span></span><span className="hidden text-sm md:block">{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "Asia/Kolkata" }).format(new Date(sale.created_at))}</span><span className="text-right"><MoneyText paise={sale.total_paise} /><span className="block text-xs text-muted md:hidden">Balance {formatBalance(sale)}</span></span><span className="hidden md:block">{formatBalance(sale)}</span><span className="justify-self-end"><Badge variant={sale.payment_status === "Paid" ? "paid" : sale.payment_status === "Due" ? "due" : "cancelled"}>{sale.payment_status}</Badge></span></Link>)}</div> : null}
     {loading ? <div className="space-y-1">{[1, 2, 3].map((item) => <Skeleton className="h-16" key={item} />)}</div> : null}
-    {error ? <div className="mt-4 rounded-token border border-danger/30 bg-danger/10 p-4 text-sm text-danger" role="alert"><p>{error}</p><Button className="mt-3" type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</Button></div> : null}
+     {error ? <Button className="mt-4" variant="secondary" size="sm" type="button" onClick={() => setRetryKey((value) => value + 1)}>Try again</Button> : null}
     {!loading && !error && sales.length === 0 ? <EmptyState title={query || status ? "No matching sales" : "No sales yet"} description={query || status ? "Try another search or status." : "Saved invoices for this shop will appear here."} /> : null}
     {!loading && !error && nextCursor ? <Button className="mt-6 w-full" type="button" onClick={() => { setLoading(true); setCursor(nextCursor); }}>Load more sales</Button> : null}
   </section>;

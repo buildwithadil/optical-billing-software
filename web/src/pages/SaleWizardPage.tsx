@@ -29,7 +29,7 @@ import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { cacheSale, gstRateCacheKey, paymentCacheKey, saleDraftCacheKey, type SaleResponse } from "../lib/sales";
 import type { PrescriptionInput } from "../../../shared/rx";
-import { BottomBar, BottomSheet, Button, EmptyState, Input, Page, Textarea } from "../components/ui";
+import { BottomBar, BottomSheet, Button, EmptyState, Input, Page, Textarea, useToast } from "../components/ui";
 import { focusFirstError, useSchemaForm } from "../hooks/useSchemaForm";
 import { itemEditorFormSchema } from "../lib/form-schemas";
 
@@ -187,7 +187,7 @@ function errorText(error: unknown): string {
     const fields = error.fields ? Object.values(error.fields).join(" ") : "";
     return fields ? `${error.message}: ${fields}` : error.message;
   }
-  return "No connection — your sale is safe on this device";
+  return "No connection. Try again.";
 }
 
 function hasPrescriptionGridValues(value: PrescriptionInput | null): boolean {
@@ -258,6 +258,7 @@ export function SaleWizardPage() {
   const [online, setOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
   const [lastPayment, setLastPayment] = useState<PaymentPayload | null>(null);
   const [exitSheetOpen, setExitSheetOpen] = useState(false);
+  const toast = useToast();
   const summaryValidationRef = useRef<(() => SaleSummaryInput | null) | null>(null);
   const historyReadyRef = useRef(false);
 
@@ -269,7 +270,7 @@ export function SaleWizardPage() {
         setCategories(categoryListResponseSchema.parse(categoryPayload).categories);
         setLensNames(lensNameListResponseSchema.parse(lensPayload).lens_names);
       })
-      .catch((caught: unknown) => { if (!cancelled) setError(errorText(caught)); })
+      .catch((caught: unknown) => { if (!cancelled) { setError(null); toast.showError(caught); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, []);
@@ -375,7 +376,8 @@ export function SaleWizardPage() {
   function keepDraftAndExit() {
     persistDraft();
     setExitSheetOpen(false);
-    navigate("/", { state: { toast: "Draft saved" } });
+    toast.show("Draft saved");
+    navigate("/", { replace: true });
   }
 
   function discardDraftAndExit() {
@@ -397,6 +399,7 @@ export function SaleWizardPage() {
   async function createCategory(name: string): Promise<Category> {
     const created = categorySchema.parse(await jsonRequest<unknown>("/api/categories", "POST", { name }));
     await refreshCategories();
+    toast.show("Category created");
     return created;
   }
 
@@ -409,6 +412,7 @@ export function SaleWizardPage() {
   async function createLensName(name: string): Promise<LensName> {
     const created = lensNameListResponseSchema.shape.lens_names.element.parse(await jsonRequest<unknown>("/api/lens-names", "POST", { name }));
     await refreshLensNames();
+    toast.show("Lens name created");
     return created;
   }
 
@@ -424,10 +428,10 @@ export function SaleWizardPage() {
     try {
       const response = await apiRequest<{ prescriptions: Array<PrescriptionInput & { id: string }> }>(`/api/customers/${draft.customer.id}/prescriptions`);
       const latest = response.prescriptions[0];
-      if (!latest) { setError("This customer has no saved prescription yet."); return; }
+      if (!latest) { setError(null); toast.show("No saved prescription yet."); return; }
       updateDraft((current) => ({ ...current, prescription: latest, prescription_id: latest.id }));
       goToStep("payment");
-    } catch (caught) { setError(errorText(caught)); } finally { setPrescriptionBusy(false); }
+    } catch (caught) { setError(caught instanceof ApiError ? errorText(caught) : null); toast.showError(caught); } finally { setPrescriptionBusy(false); }
   }
 
   async function savePrescription(value: PrescriptionInput) {
@@ -439,7 +443,7 @@ export function SaleWizardPage() {
     try {
       const savedPrescription = await jsonRequest<PrescriptionInput & { id: string }>(`/api/customers/${draft.customer.id}/prescriptions`, "POST", value);
       updateDraft((current) => ({ ...current, prescription: value, prescription_id: savedPrescription.id })); goToStep("payment");
-    } catch (caught) { setError(errorText(caught)); } finally { setPrescriptionBusy(false); }
+    } catch (caught) { setError(caught instanceof ApiError ? errorText(caught) : null); toast.showError(caught); } finally { setPrescriptionBusy(false); }
   }
 
   async function saveSale(firstPayment: PaymentPayload | null = null): Promise<PaymentSubmissionResult> {
@@ -459,11 +463,14 @@ export function SaleWizardPage() {
         notes: summary.notes || null,
         first_payment: firstPayment
       });
-      if (!input.success) { setError(input.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" ")); if (input.error.issues.some((issue) => issue.path[0] === "items")) setStep("items"); return "rejected"; }
+      if (!input.success) { setError(input.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join(" ")); toast.show("Fix highlighted fields."); if (input.error.issues.some((issue) => issue.path[0] === "items")) setStep("items"); return "rejected"; }
       const response = await jsonRequest<SaleResponse>("/api/sales", "POST", input.data);
-      cacheSale(user.id, response); window.localStorage.removeItem(saleDraftCacheKey(user.id, draft.shop_id)); navigate(`/invoice/${response.id}`, { replace: true, state: { fromSaleWizard: true } }); return "saved";
+      cacheSale(user.id, response); window.localStorage.removeItem(saleDraftCacheKey(user.id, draft.shop_id)); toast.show("Sale saved"); navigate(`/invoice/${response.id}`, { replace: true, state: { fromSaleWizard: true } }); return "saved";
     } catch (caught) {
-      setError(errorText(caught)); const networkFailure = isNetworkError(caught); if (networkFailure) setError("No connection — your sale is safe on this device"); return networkFailure ? "retry" : "rejected";
+      const networkFailure = isNetworkError(caught);
+      setError(caught instanceof ApiError && caught.fields ? errorText(caught) : null);
+      toast.showError(caught);
+      return networkFailure ? "retry" : "rejected";
     } finally { setSaving(false); }
   }
 
@@ -473,13 +480,13 @@ export function SaleWizardPage() {
 
   function next() {
     if (!draft) return;
-    if (step === "customer" && !draft.customer) { setError("Choose a customer to continue."); return; }
-    if (step === "items" && draft.items.length === 0) { setError("Add at least one item to continue."); return; }
+    if (step === "customer" && !draft.customer) { toast.show("Fix highlighted fields."); return; }
+    if (step === "items" && draft.items.length === 0) { toast.show("Fix highlighted fields."); return; }
     if (step === "prescription") {
       document.forms.namedItem("prescription")?.requestSubmit();
       return;
     }
-    if (step === "payment" && !totals) { setError("Add a valid item before saving."); return; }
+    if (step === "payment" && !totals) { toast.show("Fix highlighted fields."); return; }
     setError(null);
     if (step === "customer") goToStep("items"); else if (step === "items") goToStep(wizardStepAfterContinue(step, requiresPrescription));
   }
@@ -489,10 +496,10 @@ export function SaleWizardPage() {
     <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
       <div className="mt-2" aria-label={`Step ${visibleIndex + 1} of 4`}><div className="flex items-center justify-between text-sm text-muted"><span>Step {visibleIndex + 1} of 4</span><span>{stepLabels[visibleIndex]?.label}</span></div><div className="mt-3 h-px bg-rule"><div className="h-px bg-fg transition-[width]" style={{ width: `${((visibleIndex + 1) / 4) * 100}%` }} /></div></div>
       {step === "customer" ? <section className="mt-8 border border-rule bg-surface p-6"><h1 className="font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
-       {step === "items" ? <ItemsStep categories={categories} lensNames={lensNames} shop={selectedShop} userId={user.id} items={draft.items} onAdd={(item) => updateDraft((current) => ({ ...current, items: [...current.items, item] }))} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => goToStep("prescription")} onCreateCategory={createCategory} onRenameCategory={renameCategory} onCreateLensName={createLensName} onRenameLensName={renameLensName} /> : null}
+       {step === "items" ? <ItemsStep categories={categories} lensNames={lensNames} shop={selectedShop} userId={user.id} items={draft.items} onAdd={(item) => { updateDraft((current) => ({ ...current, items: [...current.items, item] })); toast.show("Item added"); }} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => goToStep("prescription")} onCreateCategory={createCategory} onRenameCategory={renameCategory} onCreateLensName={createLensName} onRenameLensName={renameLensName} /> : null}
       {step === "prescription" ? <section className="mt-8 border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="font-display text-2xl font-bold tracking-tight">Prescription</h1><p className="mt-2 text-sm text-muted">Optional. Add one, or skip this step.</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button><Button variant="ghost" type="button" disabled={prescriptionBusy} onClick={() => { updateDraft((current) => ({ ...current, prescription: null, prescription_id: null })); goToStep("payment"); }}>Skip</Button></div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
        {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} validationRef={summaryValidationRef} busy={saving} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setDeliveryDate={(delivery_date) => updateDraft((current) => ({ ...current, delivery_date }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={paymentCacheKey("sale", user.id, selectedShop.id, draft.id)} isAdmin={user.role === "admin"} busy={saving} error={error} initialDraft={draft.payment ?? undefined} onDraftChange={(payment) => updateDraft((current) => ({ ...current, payment }))} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} onBack={goBack} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}
-     </div>
+      </div>
     {error && step !== "prescription" ? <div className="fixed bottom-24 left-1/2 z-30 flex w-[calc(100%-2.5rem)] max-w-4xl -translate-x-1/2 items-center justify-between gap-4 rounded-token border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger" role="alert"><span>{error}</span>{error === "No connection — your sale is safe on this device" && step !== "payment" ? <Button className="shrink-0" variant="danger" type="button" disabled={saving} onClick={() => void saveSale(lastPayment)}>Retry</Button> : null}</div> : null}
        {step !== "payment" ? <BottomBar label="Total" value={totals ? formatINR(totals.total_paise) : "—"} action={<div className="flex flex-col items-end gap-1">{continueReason ? <span className="text-right text-[11px] text-muted">{continueReason}</span> : null}<div className="flex gap-2"><Button variant="secondary" type="button" disabled={visibleIndex === 0 || saving} onClick={goBack}>Back</Button><Button variant="primary" type="button" disabled={saving || Boolean(continueReason)} onClick={next} loading={saving}>Continue</Button></div></div>} /> : null}
       <BottomSheet open={exitSheetOpen} title="Leave sale?" onClose={() => setExitSheetOpen(false)}><p className="text-sm text-muted">Keep this draft and return home, or discard it.</p><div className="mt-6 flex flex-wrap gap-3"><Button variant="primary" type="button" autoFocus onClick={keepDraftAndExit}>Keep draft</Button><Button variant="danger-solid" type="button" onClick={discardDraftAndExit}>Discard draft</Button></div></BottomSheet>

@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { buildInvoiceModel, type InvoiceItemRow, type InvoiceModel, type InvoiceMoney } from "../../../shared/invoiceModel";
 import type { BrandLogo } from "../../../shared/schemas";
 import type { SaleResponse } from "../lib/sales";
-import { Button } from "./ui";
+import { Button, useToast } from "./ui";
 import { ShareInvoiceButton } from "./ShareInvoiceButton";
 
 interface InvoiceProps {
@@ -183,7 +183,8 @@ export function Invoice({ sale, brandLogos, onBack, onNewSale }: InvoiceProps) {
   const configuredAccent = model.accent?.trim() ?? "";
   const accent = /^#[0-9a-f]{6}$/iu.test(configuredAccent) ? configuredAccent : "rgb(var(--accent))";
   const invoiceStyle = { "--invoice-accent": accent } as CSSProperties;
-  const print = () => window.print();
+  const toast = useToast();
+  const print = () => { toast.show("Invoice downloaded"); window.print(); };
 
   return <>
     <style>{`@media print { @page { size: ${pageSize}; margin: ${pageMargin}; } }`}</style>

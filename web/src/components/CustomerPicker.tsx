@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { customerCreateSchema, customerListQuerySchema, customerListResponseSchema, customerSchema, type Customer } from "../../../shared/schemas";
-import { ApiError, apiRequest, jsonRequest } from "../lib/api";
+import { apiErrorMessage, ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { customerPrefill, type CustomerFormField } from "../lib/customerPrefill";
-import { BottomSheet, Button, Input, ListRow, SearchField } from "./ui";
+import { BottomSheet, Button, Input, ListRow, SearchField, useToast } from "./ui";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 
 interface CustomerPickerProps {
@@ -12,10 +12,11 @@ interface CustomerPickerProps {
 }
 
 function messageFor(error: unknown): string {
-  return error instanceof ApiError ? error.message : "Unable to search customers";
+  return apiErrorMessage(error);
 }
 
 export function CustomerPicker({ value, onChange, disabled = false }: CustomerPickerProps) {
+  const toast = useToast();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Customer[]>([]);
   const [open, setOpen] = useState(false);
@@ -54,7 +55,7 @@ export function CustomerPicker({ value, onChange, disabled = false }: CustomerPi
           setOpen(true);
         })
         .catch((caught: unknown) => {
-          if (!cancelled) setError(messageFor(caught));
+          if (!cancelled) { setError(messageFor(caught)); toast.showError(caught); }
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -84,9 +85,11 @@ export function CustomerPicker({ value, onChange, disabled = false }: CustomerPi
       setAdding(false);
       validation.reset();
       setOpen(false);
+      toast.show("Customer added");
     } catch (caught) {
       validation.acceptServerError(caught);
       setError(messageFor(caught));
+      toast.showError(caught);
     } finally {
       setSaving(false);
     }

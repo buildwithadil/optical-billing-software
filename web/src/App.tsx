@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
+import { Component, useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { ChartNoAxesColumn, ChevronDown, House, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Settings, UserRound, Users, WalletCards } from "lucide-react";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { AdminCheckPage } from "./pages/AdminCheckPage";
@@ -21,7 +21,7 @@ import { InvoicePage } from "./pages/InvoicePage";
 import { ThemeProvider, useTheme } from "./theme/ThemeProvider";
 import { PwaStatus } from "./components/PwaStatus";
 import { ApiError, jsonRequest } from "./lib/api";
-import { BottomSheet, Button, Input, Select } from "./components/ui";
+import { BottomSheet, Button, Input, Select, ToastProvider, useToast } from "./components/ui";
 import { createChangePasswordInputSchema } from "../../shared/schemas";
 import { useSchemaForm } from "./hooks/useSchemaForm";
 
@@ -189,12 +189,29 @@ const navItems = [
          <nav className="mt-8 space-y-1" aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} onClick={(event) => guardSettingsNavigation(event, to)} aria-label={label} title={!sidebarExpanded ? label : undefined} className={({ isActive }) => `flex min-h-12 items-center ${sidebarExpanded ? "gap-3 px-3" : "justify-center px-0"} rounded-token text-sm font-semibold ${isActive ? "bg-fg text-bg" : "text-muted hover:bg-surface hover:text-fg"}`}><Icon className="size-5" strokeWidth={1.8} />{sidebarExpanded ? label : null}</NavLink>)}</nav>
          <div className="mt-auto border-t border-rule pt-4"><UserMenu compact={!sidebarExpanded} name={user?.name ?? "User"} role={user?.role ?? ""} isBusy={isBusy} onSignOut={() => void signOut()} onChangePassword={() => setPasswordSheetOpen(true)} />{sidebarExpanded ? <p className="mt-5 px-2 text-xs text-muted"><a className="underline-offset-2 hover:text-fg hover:underline" href="https://buildwithadil.github.io/" target="_blank" rel="noopener noreferrer">Powered by buildwithadil</a></p> : null}</div>
       </aside>
-      <header className={`border-b border-rule bg-bg transition-[padding] duration-150 ease-out motion-reduce:transition-none ${sidebarExpanded ? "md:pl-60" : "md:pl-16"}`}><div className="mx-auto flex min-h-16 max-w-[1100px] items-center justify-between gap-4 px-4 sm:px-6 md:px-8"><p className="font-display text-lg font-bold md:hidden">{pageTitle}</p><div className="ml-auto flex items-center gap-3">{!online ? <span className="offline-status" aria-live="polite">Offline</span> : null}{shops.length > 1 ? <Select aria-label="Change shop" unwrapped controlSize="sm" className="max-w-44" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}<div className="md:hidden"><UserMenu compact name={user?.name ?? "User"} role={user?.role ?? ""} isBusy={isBusy} onSignOut={() => void signOut()} onChangePassword={() => setPasswordSheetOpen(true)} /></div></div></div></header>
+       <header className={`border-b border-rule bg-bg transition-[padding] duration-150 ease-out motion-reduce:transition-none ${sidebarExpanded ? "md:pl-60" : "md:pl-16"}`}><div className="mx-auto flex min-h-16 max-w-[1100px] items-center justify-between gap-4 px-4 sm:px-6 md:px-8"><p className="font-display text-lg font-bold md:hidden">{pageTitle}</p><div className="ml-auto flex items-center gap-3">{!online ? <span className="offline-status" aria-live="polite">Offline</span> : null}{shops.length > 1 ? <Select aria-label="Change shop" unwrapped controlSize="sm" className="max-w-44" value={activeShopId ?? ""} onChange={(event) => setActiveShopId(event.target.value)}>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}</option>)}</Select> : null}<div className="md:hidden"><UserMenu compact name={user?.name ?? "User"} role={user?.role ?? ""} isBusy={isBusy} onSignOut={() => void signOut()} onChangePassword={() => setPasswordSheetOpen(true)} /></div></div></div></header>
       <main className={`pb-[calc(5rem+env(safe-area-inset-bottom))] transition-[padding] duration-150 ease-out motion-reduce:transition-none md:pb-0 ${sidebarExpanded ? "md:pl-60" : "md:pl-16"}`}><Outlet /></main>
        <nav className={`fixed bottom-0 left-0 right-0 z-40 grid ${user?.role === "admin" ? "grid-cols-5" : "grid-cols-4"} border-t border-rule bg-bg pb-[env(safe-area-inset-bottom)] md:hidden`} aria-label="Primary navigation">{navItems.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} end={to === "/"} onClick={(event) => guardSettingsNavigation(event, to)} className={({ isActive }) => `flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold ${isActive ? "bg-fg text-bg" : "text-muted"}`}><Icon className="size-5" strokeWidth={1.8} />{label}</NavLink>)}</nav>
       <ChangePasswordSheet open={passwordSheetOpen} onClose={() => setPasswordSheetOpen(false)} />
     </div>
   );
+}
+
+function AppErrorBoundary({ children }: { children: ReactNode }) {
+  const { show } = useToast();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (failed) show("Something went wrong. Try again.");
+  }, [failed, show]);
+  if (failed) return <AuthErrorPage />;
+  return <ErrorBoundary onError={() => setFailed(true)}>{children}</ErrorBoundary>;
+}
+
+class ErrorBoundary extends Component<{ children: ReactNode; onError: () => void }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError(): { hasError: boolean } { return { hasError: true }; }
+  componentDidCatch(): void { this.props.onError(); }
+  render(): ReactNode { return this.state.hasError ? null : this.props.children; }
 }
 
 function AppRoutes() {
@@ -231,14 +248,18 @@ function AppRoutes() {
 
 function App() {
   return (
-    <ThemeProvider>
-      <PwaStatus />
-      <AuthProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
-      </AuthProvider>
-    </ThemeProvider>
+    <ToastProvider>
+      <ThemeProvider>
+        <PwaStatus />
+        <AuthProvider>
+          <BrowserRouter>
+            <AppErrorBoundary>
+              <AppRoutes />
+            </AppErrorBoundary>
+          </BrowserRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    </ToastProvider>
   );
 }
 

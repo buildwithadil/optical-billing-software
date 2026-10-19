@@ -4,7 +4,7 @@ import QRCode from "qrcode";
 import { rupeeTextSchema, type PaymentInput, type PublicShop } from "../../../shared/schemas";
 import { buildUpiLink } from "../../../shared/upi";
 import { formatINR, paiseToRupees } from "../../../shared/money";
-import { BottomBar, Button, Input, SegmentedControl } from "./ui";
+import { BottomBar, Button, Input, SegmentedControl, useToast } from "./ui";
 import { useSchemaForm } from "../hooks/useSchemaForm";
 import { paymentTextFormSchema } from "../lib/form-schemas";
 
@@ -65,6 +65,7 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
   const [qrError, setQrError] = useState<string | null>(null);
   const [qrReady, setQrReady] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const toast = useToast();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const confirmLock = useRef(false);
   const formId = useId();
@@ -126,7 +127,7 @@ export function PaymentPanel({ shop, totalPaise, invoiceNote, fixedAmount = fals
       if (amountPaise === null || amountPaise <= 0 || (method === "upi" && (!upiLink || qrReady !== upiLink))) return;
       const payment = input satisfies PaymentPayload;
       try { if (pendingKey) window.localStorage.setItem(pendingKey, JSON.stringify(payment)); }
-      catch { setLocalError("Device storage is unavailable. Enable local storage before recording this payment."); return; }
+      catch { setLocalError("Device storage is unavailable. Enable local storage before recording this payment."); toast.show("Something went wrong. Try again."); return; }
       setSavedPayment(payment);
       const result = await onConfirm(payment);
       if (result === "saved" || result === "rejected") {

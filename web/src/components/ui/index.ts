@@ -15,6 +15,6 @@ export { SearchField } from "./SearchField";
 export { Select } from "./Select";
 export { SegmentedControl } from "./SegmentedControl";
 export { Skeleton } from "./Skeleton";
-export { Toast } from "./Toast";
+export { Toast, ToastProvider, useToast } from "./Toast";
 export { Textarea } from "./Textarea";
 export { Page } from "./Page";
