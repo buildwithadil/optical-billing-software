@@ -40,7 +40,7 @@ interface SaleSummaryRow {
   created_at: string;
 }
 
-interface SaleSummaryBaseRow extends Omit<SaleSummaryRow, "paid_paise"> {}
+type SaleSummaryBaseRow = SaleSummaryRow;
 
 interface PrescriptionRow {
   id: string;
@@ -235,7 +235,7 @@ const getCustomer: Handler<Env> = async (req, res) => {
   salesBindings.push(26);
   const [sales, totals, prescriptions] = await Promise.all([
     req.env.DB.prepare(
-      `SELECT s.id, s.invoice_no, s.shop_id, sh.name AS shop_name, s.status, s.total_paise, s.delivery_date, s.created_at
+      `SELECT s.id, s.invoice_no, s.shop_id, sh.name AS shop_name, s.status, s.total_paise, s.paid_paise, s.delivery_date, s.created_at
        FROM sales AS s
        INNER JOIN shops AS sh ON sh.id = s.shop_id
        WHERE s.customer_id = ?${accessClause}${cursor ? " AND (s.created_at < ? OR (s.created_at = ? AND s.id < ?))" : ""}
@@ -245,7 +245,7 @@ const getCustomer: Handler<Env> = async (req, res) => {
       .bind(...salesBindings)
       .all<SaleSummaryBaseRow>(),
     req.env.DB.prepare(
-      `SELECT COALESCE(SUM(CASE WHEN s.status = 'active' THEN s.total_paise - COALESCE((SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END) FROM payments AS p WHERE p.sale_id = s.id), 0) ELSE 0 END), 0) AS dues_paise
+      `SELECT COALESCE(SUM(CASE WHEN s.status = 'active' THEN s.total_paise - s.paid_paise ELSE 0 END), 0) AS dues_paise
        FROM sales AS s
        WHERE s.customer_id = ?${accessClause}`
     ).bind(...([customer.id, ...(actor.role === "shopkeeper" ? [actor.id] : [])])).first<{ dues_paise: number }>(),
@@ -264,18 +264,9 @@ const getCustomer: Handler<Env> = async (req, res) => {
   ]);
 
   const pageRows = sales.results.length > 25 ? sales.results.slice(0, 25) : sales.results;
-  const pagePaymentRows = pageRows.length
-    ? await req.env.DB.prepare(
-      `SELECT sale_id, COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END), 0) AS paid_paise
-       FROM payments
-       WHERE sale_id IN (SELECT value FROM json_each(?))
-       GROUP BY sale_id`
-    ).bind(JSON.stringify(pageRows.map((sale) => sale.id))).all<{ sale_id: string; paid_paise: number }>()
-    : { results: [] as Array<{ sale_id: string; paid_paise: number }> };
-  const paidBySale = new Map(pagePaymentRows.results.map((row) => [row.sale_id, row.paid_paise]));
   const saleResponse = pageRows.map((sale) => {
-    const summary = paymentSummary(sale.total_paise, paidBySale.get(sale.id) ?? 0, sale.status);
-    return Object.assign({}, sale, { paid_paise: paidBySale.get(sale.id) ?? 0 }, summary);
+    const summary = paymentSummary(sale.total_paise, sale.paid_paise, sale.status);
+    return Object.assign({}, sale, summary);
   });
   const last = pageRows.at(-1);
 

@@ -70,6 +70,7 @@ interface SaleRow {
   igst_paise: number;
   round_off_paise: number;
   total_paise: number;
+  paid_paise: number;
   gst_applied: number;
   tax_inclusive: number;
   shop_snapshot: string;
@@ -319,6 +320,7 @@ async function loadSale(env: Env, id: string): Promise<SaleRow | null> {
     `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
             s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
             s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
+            s.paid_paise,
             s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
             s.cancelled_by, s.cancelled_at, s.cancel_reason
      FROM sales AS s WHERE s.id = ?`
@@ -369,9 +371,9 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
   // Read the status, complete ledger sum, and bounded timeline in one snapshot.
   const [summary, items, payments, prescription] = await env.DB.batch([
     env.DB.prepare(`SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
-      s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
-      s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
-      s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
+                 s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
+                 s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
+       s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
       s.cancelled_by, s.cancelled_at, s.cancel_reason,
       creator.name AS created_by_name,
       COALESCE((SELECT SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END)
@@ -521,14 +523,14 @@ const createSale: Handler<Env> = async (req, res) => {
       .prepare(
         `INSERT INTO sales
          (id, shop_id, customer_id, prescription_id, delivery_date, logo_ids, fy, seq, invoice_no, status,
-          subtotal_paise, discount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise,
-          round_off_paise, total_paise, gst_applied, tax_inclusive, shop_snapshot,
-          customer_snapshot, notes, created_by, created_at)
+           subtotal_paise, discount_paise, taxable_paise, cgst_paise, sgst_paise, igst_paise,
+           round_off_paise, total_paise, gst_applied, tax_inclusive, paid_paise, shop_snapshot,
+           customer_snapshot, notes, created_by, created_at)
          VALUES (?, ?, ?, ?, ?,
            ?, ?,
            (SELECT last_seq FROM invoice_counters WHERE shop_id = ? AND fy = ?),
            replace(replace(replace(?, '{PREFIX}', ?), '{FY}', ?), '{SEQ4}', printf('%04d', (SELECT last_seq FROM invoice_counters WHERE shop_id = ? AND fy = ?))),
-           'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         input.id,
@@ -553,9 +555,10 @@ const createSale: Handler<Env> = async (req, res) => {
         totals.igst_paise,
         totals.round_off_paise,
         totals.total_paise,
-        gstApplied ? 1 : 0,
-        shop.tax_inclusive,
-        shopSnapshot,
+         gstApplied ? 1 : 0,
+         shop.tax_inclusive,
+         firstPayment?.amount_paise ?? 0,
+         shopSnapshot,
         customerSnapshot,
         input.notes ?? null,
         actor.id,
@@ -725,14 +728,16 @@ const listSales: Handler<Env> = async (req, res) => {
     `SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
             s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
             s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
+            s.paid_paise,
             s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
             s.cancelled_by, s.cancelled_at, s.cancel_reason,
             sh.name AS shop_name, c.name AS customer_name, c.phone AS customer_phone
        FROM (
          SELECT s.id, s.shop_id, s.customer_id, s.prescription_id, s.delivery_date, s.logo_ids, s.fy, s.seq, s.invoice_no, s.status,
-                s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
-                s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
-                s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
+                 s.subtotal_paise, s.discount_paise, s.taxable_paise, s.cgst_paise, s.sgst_paise,
+                 s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
+                 s.paid_paise,
+                 s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
                 s.cancelled_by, s.cancelled_at, s.cancel_reason
            FROM sales AS s${searchMode === "digits" && shopId && searchScope === "name_invoice" ? " INDEXED BY idx_sales_shop_seq" : ""}
           WHERE ${clauses.length ? clauses.join(" AND ") : "1 = 1"}
@@ -745,17 +750,7 @@ const listSales: Handler<Env> = async (req, res) => {
   ).bind(...bindings, amount).all<SaleListBaseRow>();
   const hasNext = rows.results.length > limit;
   const basePage = hasNext ? rows.results.slice(0, limit) : rows.results;
-  const paymentBySale = new Map<string, number>();
-  if (basePage.length) {
-    const paymentRows = await req.env.DB.prepare(
-      `SELECT sale_id, COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END), 0) AS paid_paise
-         FROM payments
-        WHERE sale_id IN (SELECT value FROM json_each(?))
-        GROUP BY sale_id`
-    ).bind(JSON.stringify(basePage.map((row) => row.id))).all<{ sale_id: string; paid_paise: number }>();
-    for (const row of paymentRows.results) paymentBySale.set(row.sale_id, row.paid_paise);
-  }
-  const page = basePage.map((row) => ({ ...row, paid_paise: paymentBySale.get(row.id) ?? 0 })) satisfies SaleListRow[];
+  const page = basePage satisfies SaleListRow[];
   const last = page.at(-1);
   res.json({
     sales: page.map(responseSaleList),
@@ -805,12 +800,15 @@ const addPayment: Handler<Env> = async (req, res) => {
         `INSERT INTO payments (id, sale_id, kind, method, amount_paise, upi_ref, note, received_by, received_at)
          SELECT ?, ?, 'balance', ?, ?, ?, ?, ?, ?
          WHERE EXISTS (
-           SELECT 1 FROM sales AS sale_guard
-           WHERE sale_guard.id = ? AND sale_guard.status = 'active'
-             AND ? <= sale_guard.total_paise - COALESCE((SELECT SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END) FROM payments WHERE sale_id = sale_guard.id), 0)
-         )`
-      ).bind(input.id, sale.id, input.method, input.amount_paise, input.upi_ref ?? null, input.note ?? null, actor.id, receivedAt, sale.id, input.amount_paise),
-      conditionalAuditStatement(req.env, {
+            SELECT 1 FROM sales AS sale_guard
+            WHERE sale_guard.id = ? AND sale_guard.status = 'active'
+              AND ? <= sale_guard.total_paise - sale_guard.paid_paise
+          )`
+       ).bind(input.id, sale.id, input.method, input.amount_paise, input.upi_ref ?? null, input.note ?? null, actor.id, receivedAt, sale.id, input.amount_paise),
+       req.env.DB.prepare(
+         "UPDATE sales SET paid_paise = paid_paise + ? WHERE id = ? AND changes() = 1"
+       ).bind(input.amount_paise, sale.id),
+       conditionalAuditStatement(req.env, {
         userId: actor.id,
         shopId: sale.shop_id,
         action: "payment.add",
@@ -874,11 +872,14 @@ const refundSale: Handler<Env> = async (req, res) => {
         `INSERT INTO payments (id, sale_id, kind, method, amount_paise, upi_ref, note, received_by, received_at)
          SELECT ?, ?, 'refund', ?, ?, ?, ?, ?, ?
          WHERE EXISTS (
-           SELECT 1 FROM sales AS sale_guard
-           WHERE sale_guard.id = ? AND ? <= COALESCE((SELECT SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END) FROM payments WHERE sale_id = sale_guard.id), 0)
-         )`
-      ).bind(input.id, sale.id, input.method, input.amount_paise, input.upi_ref ?? null, input.note ?? null, actor.id, receivedAt, sale.id, input.amount_paise),
-      conditionalAuditStatement(req.env, {
+            SELECT 1 FROM sales AS sale_guard
+            WHERE sale_guard.id = ? AND ? <= sale_guard.paid_paise
+          )`
+       ).bind(input.id, sale.id, input.method, input.amount_paise, input.upi_ref ?? null, input.note ?? null, actor.id, receivedAt, sale.id, input.amount_paise),
+       req.env.DB.prepare(
+         "UPDATE sales SET paid_paise = paid_paise - ? WHERE id = ? AND changes() = 1"
+       ).bind(input.amount_paise, sale.id),
+       conditionalAuditStatement(req.env, {
         userId: actor.id,
         shopId: sale.shop_id,
         action: "payment.refund",

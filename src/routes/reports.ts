@@ -138,9 +138,8 @@ const daySummary: Handler<Env> = async (req, res) => {
   const [sales, payments, dues, shops] = await Promise.all([
      req.env.DB.prepare(salesSql).bind(...salesBindings).all<Pick<ShopReportRow, "shop_id" | "shop_name" | "sale_count" | "total_billed_paise">>(),
      req.env.DB.prepare(paymentSql).bind(...paymentBindings).all<Pick<ShopReportRow, "shop_id" | "cash_received_paise" | "upi_received_paise" | "refunds_paise" | "dues_collected_paise">>(),
-    req.env.DB.prepare(
-       `SELECT s.shop_id, COALESCE(SUM(s.total_paise - COALESCE((SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END)
-         FROM payments AS p WHERE p.sale_id = s.id AND p.received_at < ?), 0)), 0) AS balance_due_paise
+     req.env.DB.prepare(
+       `SELECT s.shop_id, COALESCE(SUM(s.total_paise - s.paid_paise), 0) AS balance_due_paise
          FROM sales AS s WHERE s.status = 'active' AND s.created_at < ?${dueScope.sql}
        GROUP BY s.shop_id LIMIT 100`
       ).bind(...dueBindings).all<Pick<ShopReportRow, "shop_id" | "balance_due_paise">>(),
@@ -190,14 +189,15 @@ const dues: Handler<Env> = async (req, res) => {
   if (shopId) await assertShopAccess(req.env, actor.id, actor.role, shopId);
   const bindings = shopAccessBindings(actor, shopId);
   const rows = await req.env.DB.prepare(
-      `SELECT customer_id, customer_name, customer_phone, SUM(balance_paise) AS due_paise, COUNT(*) AS sale_count
-     FROM (SELECT s.customer_id, c.name AS customer_name, c.phone AS customer_phone,
-       s.total_paise - COALESCE((SELECT SUM(CASE WHEN p.kind = 'refund' THEN -p.amount_paise ELSE p.amount_paise END) FROM payments AS p WHERE p.sale_id = s.id), 0) AS balance_paise
-        FROM sales AS s INNER JOIN customers AS c ON c.id = s.customer_id WHERE s.status = 'active'
-          AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
-          AND (? IS NULL OR s.shop_id = ?)) AS balances
-     WHERE balance_paise > 0 GROUP BY customer_id, customer_name, customer_phone
-     ORDER BY due_paise DESC, customer_name COLLATE NOCASE LIMIT 100`
+      `SELECT s.customer_id, c.name AS customer_name, c.phone AS customer_phone,
+              SUM(s.total_paise - s.paid_paise) AS due_paise, COUNT(*) AS sale_count
+       FROM sales AS s
+       INNER JOIN customers AS c ON c.id = s.customer_id
+       WHERE s.status = 'active' AND s.paid_paise < s.total_paise
+         AND (? = 1 OR EXISTS (SELECT 1 FROM user_shops AS access WHERE access.user_id = ? AND access.shop_id = s.shop_id))
+         AND (? IS NULL OR s.shop_id = ?)
+       GROUP BY s.customer_id, c.name, c.phone
+      ORDER BY due_paise DESC, customer_name COLLATE NOCASE LIMIT 100`
   ).bind(...bindings).all<DueRow>();
   res.json({ dues: rows.results });
 };
