@@ -50,10 +50,12 @@ function ShopHome() {
     if (!activeShopId) return () => controller.abort();
 
     const params = new URLSearchParams({ shop: activeShopId });
+    const salesParams = new URLSearchParams({ shop: activeShopId, match: "name_invoice", limit: "8" });
+    if (searchQuery) salesParams.set("q", searchQuery);
     const init = { signal: controller.signal };
     void Promise.all([
       apiRequest<{ dues: DueRow[] }>(`/api/reports/dues?${params}`, init),
-       apiRequest<{ sales: SaleRow[] }>(`/api/sales?${params}${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}&limit=8`, init),
+      apiRequest<{ sales: SaleRow[] }>(`/api/sales?${salesParams}`, init),
       apiRequest<TodayResponse>(`/api/reports/today?${params}`, init)
     ]).then(([dueResponse, salesResponse, reportResponse]) => {
       if (controller.signal.aborted) return;
@@ -94,7 +96,7 @@ function ShopHome() {
         <section className="mt-10">
           <h2 className="font-display text-xl font-bold">Recent sales</h2>
           <p className="mt-1 text-sm text-muted">The latest eight sales at {activeShop.name}.</p>
-           <form {...validation.formProps} className="mt-4" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}><SearchField {...validation.field("q")} label="Search recent sales" placeholder="Name, phone or invoice no" value={query} onChange={(event) => setQuery(event.target.value)} /></form>
+           <form {...validation.formProps} className="mt-4" onSubmit={(event) => { event.preventDefault(); validation.validate(); }}><SearchField {...validation.field("q")} label="Search recent sales" placeholder="Customer or invoice no" value={query} onChange={(event) => setQuery(event.target.value)} /></form>
            {loading ? <div className="mt-4 space-y-1">{[1, 2, 3].map((item) => <Skeleton className="h-16" key={item} />)}</div> : !error && (sales.length === 0 ? <EmptyState title={query ? "No matching recent sales" : "No recent sales"} description={query ? "Try a different search or open all sales." : "Saved sales will appear here."} /> : <div className="mt-4">{sales.map((sale) => <ListRow key={sale.id} href={`/sales/${sale.id}`} title={sale.customer_name} subtitle={`${sale.invoice_no} · ${displayDate(new Date(sale.created_at))}`} value={<><MoneyText paise={sale.total_paise} /><Badge variant={sale.payment_status === "Paid" ? "paid" : sale.payment_status === "Due" ? "due" : "cancelled"}>{sale.payment_status}</Badge></>} />)}</div>)}
         </section>
         <section className="mt-10 scroll-mt-6" id="dues">

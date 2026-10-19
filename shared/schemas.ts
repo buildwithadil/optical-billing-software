@@ -625,6 +625,7 @@ export const customerListQuerySchema = z.object({
 export const saleListQuerySchema = z.object({
   shop: z.string().uuid().optional(),
   q: searchTextSchema.optional(),
+  match: z.enum(["name_phone_invoice", "name_invoice"]).optional(),
   status: z.enum(["active", "cancelled"]).optional(),
   from: dateFilterSchema.optional(),
   to: dateFilterSchema.optional(),

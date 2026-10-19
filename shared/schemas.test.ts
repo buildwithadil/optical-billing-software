@@ -6,6 +6,8 @@ describe("request query schemas", () => {
   test("bounds pagination and search input", () => {
     expect(customerListQuerySchema.safeParse({ limit: "101" }).success).toBe(false);
     expect(customerListQuerySchema.safeParse({ q: "x".repeat(61) }).success).toBe(false);
+    expect(saleListQuerySchema.safeParse({ match: "name_invoice" }).success).toBe(true);
+    expect(saleListQuerySchema.safeParse({ match: "phone" }).success).toBe(false);
     expect(saleListQuerySchema.safeParse({ status: "pending" }).success).toBe(false);
     expect(saleListQuerySchema.safeParse({ unexpected: "value" }).success).toBe(false);
   });
