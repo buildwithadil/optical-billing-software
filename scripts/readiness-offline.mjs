@@ -6,6 +6,12 @@ const paidMode = process.env.READINESS_PAID_RETRY === "1";
 const browser = await chromium.launch({ headless: true });
 const context = await browser.newContext({ viewport: { width: 360, height: 900 } });
 const page = await context.newPage(); page.setDefaultTimeout(10000);
+async function pickCatalogOption(editor, optionName) {
+  await editor.locator('button[aria-haspopup="dialog"]').nth(0).click();
+  const picker = page.getByRole("dialog", { name: "Category", exact: true });
+  await picker.getByRole("searchbox").fill(optionName);
+  await picker.getByRole("option", { name: optionName, exact: true }).click();
+}
 await page.goto(`${base}/login`);
 await page.getByLabel("Username").fill(fixture.username);
 await page.getByLabel("Password or PIN").fill(fixture.password);
@@ -18,8 +24,7 @@ await page.getByRole("button", { name: "Continue", exact: true }).click();
 await page.getByRole("button", { name: "Add item", exact: true }).click();
 const dialog = page.getByRole("dialog", { name: "Add item" });
 assert.equal(await dialog.getByLabel("Item name", { exact: true }).count(), 0);
-await dialog.getByRole("combobox", { name: "Category", exact: true }).fill("Frame");
-await dialog.getByRole("option", { name: "Frame", exact: true }).click();
+await pickCatalogOption(dialog, "Frame");
 await dialog.locator("label").filter({ hasText: "Price" }).locator("input").fill("100");
 await dialog.getByRole("button", { name: "Add item", exact: true }).click();
 await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -36,11 +41,11 @@ await page.getByLabel("Amount (₹)").fill(paidMode ? "50" : "0");
 const attempted = [];
 page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/api/sales")) attempted.push(request.postDataJSON().id); });
 await page.getByRole("button", { name: paidMode ? "Payment received" : /^(Save as unpaid|Retry)$/, exact: true }).click();
-await page.getByText("No connection — your sale is safe on this device").first().waitFor();
+await page.getByRole("status").filter({ hasText: "No connection. Try again." }).waitFor();
 if (paidMode) await page.reload(); // Pending amount and UUID must survive losing in-memory state.
-await page.getByRole("button", { name: "Retry", exact: true }).waitFor();
+await page.getByRole("button", { name: /^(Save as unpaid|Retry)$/ }).waitFor();
 await context.setOffline(false);
-await page.getByRole("button", { name: "Retry", exact: true }).click();
+await page.getByRole("button", { name: /^(Save as unpaid|Retry)$/ }).click();
 await page.waitForURL(/\/invoice\//);
 assert.equal(attempted.length, 2); assert.equal(attempted[0], attempted[1]);
 const saved = await api("GET", `/api/sales/${attempted[0]}`);

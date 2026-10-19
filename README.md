@@ -1,0 +1,75 @@
+# Optical POS
+
+Cloudflare Workers + Static Assets + D1 billing and customer-history application for optical shops. The app is INR-only, uses integer paise, and keeps invoice PDF generation in the browser.
+
+## Requirements
+
+- Node.js **26.0.0** (`.nvmrc`)
+- npm and a Cloudflare account for remote deployment
+- Wrangler is installed from the pinned `package-lock.json`; do not install it globally
+
+## Local setup
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars
+# Edit .dev.vars and set a private SETUP_TOKEN.
+npm run db:migrate:local
+npm run dev
+```
+
+Open the Wrangler URL shown in the terminal. The first setup creates the initial admin only while `users` is empty. Do not commit `.dev.vars` or local D1 state. `scripts/seed.sql` and `scripts/seed-auth.sql` are disposable local fixtures only; never run them against a production database.
+
+## Checks
+
+Run the repository's test command offline:
+
+```sh
+npm test
+npm run typecheck
+npm run build
+```
+
+`npm run build` produces the web assets and performs a Wrangler dry-run. The final audit and repeatable local readiness commands are documented in [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
+
+## Remote deployment
+
+Perform the checks above and take a private backup before changing a remote schema.
+
+```sh
+npx --no-install wrangler login
+npm run db:migrate:remote
+npx --no-install wrangler secret put SETUP_TOKEN
+npm run deploy
+```
+
+Open the deployed Worker, create the first admin, then rotate or delete the one-time setup secret:
+
+```sh
+npx --no-install wrangler secret delete SETUP_TOKEN
+```
+
+`wrangler.toml` identifies the D1 binding and production database. Review the account, database ID, custom domain, and intended Cloudflare plan before running remote commands. No remote migration, seed, or deployment is implied by the local audit evidence.
+
+## Operations
+
+- **Add a shop:** sign in as an admin and use Settings → Shops. Configure the shop identity, contact numbers, invoice prefix/format, paper format, tax/GST settings, UPI VPA, and user assignments; create a test invoice and read the snapshot back before use.
+- **Export:** an admin can use Settings → Backup/Export or the paged `/api/export/{customers|sales|payments|prescriptions}.csv` endpoints. CSV is a business extract, not a full database backup.
+- **Full backup:** an authorized owner should export SQL privately before migrations and retain the release, migration, and row-count metadata. Use `npx --no-install wrangler d1 export DB --remote --output=<private-dump.sql>` only after confirming the command and target database with `wrangler d1 export --help`.
+- **Restore rehearsal:** restore a full dump into a separate empty recovery D1 database with `npx --no-install wrangler d1 execute <recovery-database> --remote --file=<private-dump.sql>`; do not apply application migrations before importing a full dump. Compare counts, foreign keys, invoice counters, snapshots, and money totals, then revoke restored sessions.
+- **Lost admin:** there is no public reset endpoint. Do not improvise production SQL or reuse a setup token. Escalate to the authorized owner, preserve a private backup/audit trail, and use the Cloudflare-controlled recovery procedure for the account.
+
+## Container
+
+The Dockerfile pins the Node major version, installs from the lockfile, builds the app, and starts local Wrangler on port 8787:
+
+```sh
+docker build -t optical-pos .
+docker run --rm -p 8787:8787 optical-pos
+```
+
+The container does not contain credentials or production D1 state. Supply local secrets through an untracked environment file or Cloudflare secret configuration.
+
+## Scope and safety
+
+Read [`docs/AGENT.md`](docs/AGENT.md) before changing schema or routes. The application does not provide inventory, payment-gateway confirmation, customer login, multi-currency, or server-side PDF generation. Review [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md) and [`docs/CAPACITY.md`](docs/CAPACITY.md) for the evidence, open owner checks, and local capacity limits.

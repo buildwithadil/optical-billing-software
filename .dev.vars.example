@@ -1,1 +1,2 @@
+# Local-only Worker variables. Copy to .dev.vars and fill privately.
 SETUP_TOKEN=
