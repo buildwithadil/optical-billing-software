@@ -7,6 +7,11 @@ still OPEN.** The measurements below are disposable local Wrangler/D1 results,
 not Cloudflare Free-plan approval. The owner must measure the deployed Worker and
 account quotas before promising a sales/day ceiling.
 
+The final local release runner also completed the fresh and upgraded functional
+gates after the billed-by and settings changes. That evidence validates behavior
+and data preservation, not Cloudflare CPU, rows-read, rows-written, storage, or
+quota headroom.
+
 ## Latest recorded workload
 
 The latest reproducible run used Node 26.0.0, Wrangler 4.149.0, two shops,
@@ -69,6 +74,11 @@ CAPACITY_OUTPUT="$RUN/capacity.json" \
 
 The default targets are 1,000, 10,000, and 50,000; set `CAPACITY_TARGETS` to
 change them. Keep generated databases, logs, fixtures, and SQL outside git.
+
+Use `make release-local` for the disposable fresh/upgraded API, browser, offline,
+money, search, security, concurrency, catalog/logo, and invoice gates. Use the
+capacity commands above for workload measurements; do not infer a production
+sales/day limit from the functional pass.
 
 ## Owner sign-off required
 

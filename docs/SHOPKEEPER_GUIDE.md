@@ -20,19 +20,24 @@
 
 1. Add the frame/lens/service lines, quantities, discount, and delivery date.
 2. Confirm the displayed total, GST treatment, customer, shop, and item names.
-3. Record cash or UPI payment. For an advance, confirm the remaining balance and
+3. On a shared device, choose the correct person in **Billed by**. This changes
+   the printed attribution only; it does not change who is signed in or who is
+   recorded in the audit history. Confirm the selection before saving.
+4. Record cash or UPI payment. For an advance, confirm the remaining balance and
    due status with the customer.
-4. Save once and use the resulting invoice number. A retry of the same pending
+5. Save once and use the resulting invoice number. A retry of the same pending
    action is safe; do not submit a new sale to work around a network spinner.
-5. Print or share the invoice and verify the customer, totals, payment, Rx, and
-   delivery details before handing it over.
+6. Print or share the invoice and verify the customer, totals, payment, Rx, billed-by
+   name, and delivery details before handing it over.
 
 ## Offline behavior
 
 If the app is offline, continue only when the app preserves the draft. Keep the
 same sale/payment retry flow and wait for sync. Do not clear site data or sign out
 while an offline draft is pending. If sync fails, note the customer and local
-invoice/draft details and contact the admin.
+invoice/draft details and contact the admin. The billed-by choice may come from the
+device's cached eligible identities; the server checks that a new sale is still
+authorized when it syncs.
 
 ## Corrections and end of day
 

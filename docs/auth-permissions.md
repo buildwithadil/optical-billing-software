@@ -67,6 +67,7 @@ may use only a shop assigned through `user_shops`.
 | `GET /api/shops` | Authenticated | Admin gets full data; keeper gets assigned public data |
 | `POST/PATCH /api/shops` | Admin | Shop settings and branding |
 | `GET/POST/PATCH /api/users` | Admin | User lifecycle and assignments |
+| `GET /api/users/billers?shop_id=` | Authenticated + shop access | Active, shop-eligible `{id,name,role}` only; not user administration |
 | `GET /api/audit`, `/api/export/*` | Admin | Audit and allowlisted exports |
 | `GET /api/categories`, `/api/lens-names` | Authenticated | Active rows; admin may include inactive rows |
 | `POST/PATCH /api/categories`, `/api/lens-names` | Authenticated | Keeper may create/rename; admin controls lifecycle fields |
@@ -79,6 +80,30 @@ may use only a shop assigned through `user_shops`.
 | Sale payments | Authenticated + sale shop | Idempotent append-only ledger |
 | Cancel/refund | Admin + sale shop | Required reason / paid-amount cap |
 | Reports | Authenticated + assigned shop | Keeper filters are constrained |
+
+## Billed-by attribution
+
+The sale wizard loads the active identities eligible for the selected shop from
+`GET /api/users/billers?shop_id=<uuid>`. Administrators can bill for any active
+administrator or active shopkeeper assigned to that shop. Shopkeepers can only use
+the same shop-scoped list; the endpoint does not expose password hashes, tokens,
+usernames, or administration fields. Inactive users and users assigned only to
+another shop are excluded.
+
+The selected ID is validated again on `POST /api/sales`. The authenticated session
+remains the authorization and audit actor (`created_by`, `received_by`, and audit
+`user_id`). The server snapshots the selected display name in `shop_snapshot.billed_by`
+and records the selected ID/name only as non-secret sale audit metadata. Renaming or
+deactivating that user later does not rewrite an invoice. A legacy invoice with no
+saved value renders a neutral `Unknown` label; it is never filled from a live user
+name.
+
+The browser caches the eligible identity list for the selected user/shop so an
+offline draft does not need a lookup on every retry. A new offline sale still must
+be server-validated before it receives an invoice number. A retry using the same
+sale UUID returns the existing snapshot even if the selected user was subsequently
+deactivated; a new sale with that ID is rejected until another active identity is
+selected.
 
 ## Removal and invoice-preservation checks
 

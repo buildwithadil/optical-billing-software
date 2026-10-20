@@ -10,18 +10,19 @@ quota, recovery, settlement, physical printing, device, and accounting sign-off.
 
 | Area | Latest actual evidence | Status |
 |---|---|---|
-| Customer search/logo baseline | Fresh and upgraded disposable DB runs; 26/26 API groups, 183/183 matrix checks, 51/51 browser groups per DB, offline/PDF/security checks | PASS locally |
-| TypeScript | `npm run typecheck` after catalog/logo removal changes | PASS |
+| Customer search/logo/billed-by baseline | Fresh and upgraded disposable DB runs; 26/26 API groups, 189/189 matrix checks, 54/54 browser groups per DB, 94/94 polish assertions per DB, offline/PDF/security checks | PASS locally |
+| TypeScript | `npm run typecheck` after catalog/logo/billed-by changes | PASS |
 | Focused catalog removal | 35 route/catalog tests; unused rows delete, referenced rows hide, keeper DELETE is 403 | PASS |
 | Focused brand removal | Brand-logo route tests cover delete, hide, audit path, and keeper 403 | PASS |
-| Full unit suite | `npm test`: 40 files / 298 tests | PASS |
+| Full unit suite | `npm test`: 41 files / 328 tests | PASS |
 | Production build/dry run | `npm run build`: Vite assets and Wrangler dry-run | PASS |
-| Fresh database | Migrations 0001–0008, setup, API/matrix/browser/offline/security flow | PASS locally |
-| Upgraded database | Existing admin/data on 0001–0007, apply 0008, retain closed setup, rerun full flow | PASS locally |
+| Fresh database | Migrations 0001–0008, setup, API/matrix/browser/offline/security/catalog/logo/billed-by flow; read-only inventory | PASS locally |
+| Upgraded database | Existing admin/data on 0001–0007, apply 0008, retain closed setup, rerun full flow and inventory | PASS locally |
+| Billed-by selection | Authenticated shop-scoped active-user endpoint, server validation, actor/snapshot separation, online/offline draft and retry checks | PASS locally |
 | Cloudflare plan/CPU/D1 metadata | Local emulator does not prove these values | OWNER OPEN |
 | Recovery, UPI, physical print, devices, accounting | Requires owner environment/sign-off | NOT TESTED |
 
-The removal implementation does not add `0009_remove.sql`. Existing real FKs are
+The removal and billed-by implementation does not add `0009_remove.sql`. Existing real FKs are
 `products.category_id` and `sale_items.category_id`, with `NO ACTION` delete
 behavior. Lens names are retained as text in bill details and brand references
 are JSON `sales.logo_ids`; no category/lens/brand delete trigger requires a
@@ -31,14 +32,17 @@ source of truth.
 
 ## Recorded final local gates
 
-The fresh run used a new local D1 at port 8928; the upgrade run preserved an
-existing admin on 0001–0007, applied 0008, and ran at port 8931. Both runs
-verified unused catalog/logo deletion, referenced-row hiding, audit outcomes,
-sale snapshots, logo-slot behavior, and the route matrix. Browser
-assertions passed 51/51 at 360, 768, and 1280 pixels on each database. Offline
-unpaid and paid retries, validation (32 cases), search scopes, security (8/8),
-boundaries, concurrency, and PDF assertions passed on both runs. Generated
-fixtures and logs stayed outside the repository.
+The fresh and upgraded runs used disposable local D1 state outside the checkout.
+Both retained the upgraded administrator/data path, verified unused catalog/logo
+deletion, referenced-row hiding, audit outcomes, sale snapshots, logo-slot
+behavior, billed-by actor separation, and the route matrix. Browser assertions
+passed 54/54 at 360, 768, and 1280 pixels on each database. The dedicated polish
+flow passed 94/94 assertions per database, including removal failures, hidden-row
+management, compact add forms, invoice cache preservation, and billed-by draft
+selection. Offline unpaid and paid retries, validation, search scopes, security
+(8/8), boundaries, concurrency, money, and PDF/logo assertions passed on both
+runs. Generated fixtures, credentials, databases, and logs stayed outside the
+repository.
 
 ## Required production gates
 
@@ -61,6 +65,7 @@ node scripts/readiness-boundaries.mjs
 node scripts/readiness-concurrency.mjs
 node scripts/readiness-validation.mjs
 node scripts/readiness-search-scopes.mjs
+node scripts/readiness-polish.mjs
 ```
 
 The API flow must cover fresh setup and upgraded closed setup, category/lens
@@ -69,6 +74,12 @@ invoice rendering, cached/offline rendering, logo-slot reuse, idempotency,
 payment/cancel/refund, search, and security. The browser run is assertion-only:
 no screenshots, recordings, traces, saved PDFs, or private fixtures are release
 artifacts.
+
+The reproducible combined fresh/upgraded runner is `make release-local`. It uses
+only disposable local D1 state, keeps generated output outside the checkout, and
+reports missing PDF/QR parsers as gaps rather than passes. The latest run completed
+with `ok: true`, 17 checks, zero failures, and zero gaps for the upgraded case; the
+combined run passed the same gates for both fresh and upgraded databases.
 
 ## Owner go/no-go conditions
 
@@ -90,4 +101,6 @@ full backups. A local pass is not a remote recovery or settlement pass.
 - [`HANDOVER.md`](HANDOVER.md): owner/shopkeeper operational handover.
 - [`SHOPKEEPER_GUIDE.md`](SHOPKEEPER_GUIDE.md): day-to-day workflow.
 - [`GO_LIVE_CHECKLIST.md`](GO_LIVE_CHECKLIST.md): sign-off checklist.
+- [`DATA_RESET_PLAN.md`](DATA_RESET_PLAN.md): disposable inventory, retention rules,
+  review gate, and future owner-approved production cutover procedure.
 - [`audit-history/PRODUCTION_READINESS-2026-10-19.md`](audit-history/PRODUCTION_READINESS-2026-10-19.md): prior detailed audit evidence.

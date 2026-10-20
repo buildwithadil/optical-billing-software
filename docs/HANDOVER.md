@@ -5,7 +5,7 @@
 This app records customers, prescriptions, catalog choices, sales, payments,
 invoices, reports, and audit history for an optical shop. It supports multiple
 shops, admin/shopkeeper roles, GST-inclusive or exclusive pricing, UPI QR data,
-brand logos, and offline draft/retry behavior.
+brand logos, selectable billed-by attribution, and offline draft/retry behavior.
 
 ## Owner responsibilities
 
@@ -13,8 +13,13 @@ brand logos, and offline draft/retry behavior.
   backup credentials under the owner's control.
 - Create individual admin/shopkeeper accounts; never share a login.
 - Assign each shopkeeper only the shops they need and review assignments monthly.
+- Train shared-device staff to choose **Billed by** for each new bill. This records
+  the selected active identity in the invoice snapshot; it does not switch the
+  signed-in account or change the audit actor.
 - Export business data and perform the private full-backup/restore rehearsal
   described in `docs/PRODUCTION_READINESS.md`.
+- Review `docs/DATA_RESET_PLAN.md` before any clean-database cutover. It is a
+  procedure and inventory report, not an executed reset.
 - Verify invoice prefix/counters, GST details, UPI VPA/payee, tax policy, refunds,
   and physical paper output with the accountant before go-live.
 - Own SETUP_TOKEN rotation and lost-admin recovery. Do not use local reset scripts
@@ -53,6 +58,8 @@ device upgrades, or production restoration. Those remain explicit owner gates in
 5. Reconcile cash, UPI, refunds, cancellations, dues, and invoice numbering daily.
 6. If the service reports a platform quota or network failure, stop repeated
    retries, preserve any offline draft, record the time, and contact the owner.
+7. If a biller is renamed or deactivated, old invoices retain the original billed-by
+   name. A new bill must use an active identity shown for the selected shop.
 
 ## Handover acceptance
 
@@ -61,3 +68,5 @@ device upgrades, or production restoration. Those remain explicit owner gates in
 - [ ] Backup restore rehearsal completed privately.
 - [ ] Daily reconciliation owner and escalation path documented privately.
 - [ ] UPI, printer, paper format, tax, and invoice numbering approved.
+- [ ] Shared-device billed-by workflow and offline retry behavior accepted.
+- [ ] Data inventory/reset plan reviewed; no production reset is implied by local evidence.

@@ -33,6 +33,12 @@ Migrations are append-only and are applied in order by Wrangler:
 7. `0007_logo_assets.sql` — append-only shop logos, existing-shop logo backfill, and immutable asset references for new sale snapshots
 8. `0008_customer_search.sql` — normalized name/phone search tokens backfilled for prefix/range searches
 
+There is no `0009` migration for catalog/logo removal or billed-by selection. Those
+flows use guarded existing records, immutable invoice snapshots, and the existing
+schema. New sale requests may include a validated `billed_by_user_id`; the server
+stores only the selected display name in the sale snapshot while keeping the
+authenticated user as the audit actor.
+
 The performance migration is safe for existing local data: it backfills `paid_paise` from the append-only payment ledger and does not alter invoice totals or payment rows.
 
 Shop logos live once in `shop_logo_assets`. New invoices keep the selected `logo_asset_id`, and sale detail resolves it as `shop_logo_data_url` outside the snapshot; offline sale/invoice caches retain that field. Legacy invoices with embedded images still render. Changing/removing a shop logo never changes an earlier invoice. Sales and customer-history lists contain no snapshots or image bytes; shop lists contain metadata only (the admin detail endpoint resolves the image). Migration assets have a null hash because D1 SQL has no SHA-256 function; identical uploads also compare those legacy bytes before inserting. New assets use WebCrypto SHA-256 and a unique hash index.
@@ -52,6 +58,22 @@ npm run build
 ```
 
 `npm run build` produces the web assets and performs a Wrangler dry-run. The final audit and repeatable local readiness commands are documented in [`docs/PRODUCTION_READINESS.md`](docs/PRODUCTION_READINESS.md).
+
+For a clean Linux build and the full fresh/upgraded disposable-local release gate,
+use the pinned Node/Docker/Make workflow:
+
+```sh
+make install
+make test
+make typecheck
+make build
+make release-local
+```
+
+`make release-local` never targets a remote database. It removes its temporary
+state on exit and reports missing PDF/QR parser modules as gaps. The separate
+inventory and production reset procedure is [`docs/DATA_RESET_PLAN.md`](docs/DATA_RESET_PLAN.md);
+it was not executed for this handover.
 
 ## Remote deployment
 
