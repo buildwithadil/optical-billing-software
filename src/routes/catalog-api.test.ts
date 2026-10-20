@@ -192,5 +192,6 @@ describe("catalog removal", () => {
     const res = await invoke(removeLensName, db.env, "admin", "DELETE");
     expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "hidden", message: "Used on past bills, so it was hidden. Bills keep their name." });
     expect((db.batch.mock.calls[0]?.[0] as Array<{ sql: string }>)[0]?.sql).toContain("UPDATE lens_names SET active = 0");
+    expect(db.prepare.mock.calls.find(([sql]) => sql.includes("known_names"))?.[0]).toContain("audit_log");
   });
 });

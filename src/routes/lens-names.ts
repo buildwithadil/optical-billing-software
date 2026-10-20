@@ -66,8 +66,23 @@ export const removeLensName: Handler<Env> = async (req, res) => {
   const existing = await req.env.DB.prepare("SELECT id, name, active FROM lens_names WHERE id = ?").bind(id).first<LensNameRow>();
   if (!existing) throw new BlazeError(404, "Lens name not found", { code: "LENS_NAME_NOT_FOUND" });
   const references = await req.env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM sale_items WHERE json_valid(details_json) = 1 AND json_extract(details_json, '$.lens_name') = ? COLLATE NOCASE"
-  ).bind(existing.name).first<{ count: number }>();
+    `WITH known_names(name) AS (
+       SELECT ?
+       UNION
+       SELECT json_extract(meta_json, '$.previous_name')
+       FROM audit_log
+       WHERE entity = 'lens_names' AND entity_id = ? AND action = 'lens_name.rename'
+         AND json_valid(meta_json) = 1
+     )
+     SELECT COUNT(*) AS count
+     FROM sale_items
+     WHERE EXISTS (
+       SELECT 1 FROM known_names
+       WHERE CASE WHEN json_valid(sale_items.details_json) = 1
+                  THEN json_extract(sale_items.details_json, '$.lens_name')
+                  ELSE NULL END = known_names.name COLLATE NOCASE
+     )`
+  ).bind(existing.name, id).first<{ count: number }>();
   const referenceCount = Number(references?.count ?? 0);
   const used = referenceCount > 0;
   const at = new Date().toISOString();
