@@ -74,5 +74,12 @@ describe("sale shop phone2 snapshots", () => {
   test("keeps legacy snapshots readable and supplies a nullable phone2 response field", () => {
     const response = responseSale(sale, 0);
     expect(response.shop_snapshot).toMatchObject({ name: "Legacy Shop", paper_format: "A4", phone2: null });
+    expect(response.shop_snapshot.billed_by).toBeNull();
+    expect(JSON.parse(sale.shop_snapshot)).not.toHaveProperty("billed_by");
+  });
+
+  test("keeps the saved billed-by value rather than resolving a live user name", () => {
+    const snapshot = JSON.stringify(snapshotShop(shop, "Original Biller"));
+    expect(responseSale({ ...sale, shop_snapshot: snapshot }, 0).shop_snapshot.billed_by).toBe("Original Biller");
   });
 });

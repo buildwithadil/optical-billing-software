@@ -4,12 +4,13 @@ import {
   userCreateSchema,
   userPatchSchema,
   createUserResetPasswordSchema,
-  userShopsSchema
+  userShopsSchema,
+  billerListQuerySchema
 } from "../../shared/schemas";
 import { requireAuth, requireRole } from "../middleware/auth";
 import { auditStatement } from "../lib/audit";
 import { hashPassword } from "../lib/crypto";
-import { parseJson } from "../lib/http";
+import { parseJson, parseQuery } from "../lib/http";
 import { getAuthenticatedUser } from "../lib/session";
 import type { Role } from "../lib/session";
 import type { Env } from "../types";
@@ -27,6 +28,12 @@ interface UserRow {
 interface UserShopRow {
   user_id: string;
   shop_id: string;
+}
+
+interface BillerRow {
+  id: string;
+  name: string;
+  role: Role;
 }
 
 async function loadUser(env: Env, id: string): Promise<UserRow | null> {
@@ -88,6 +95,34 @@ const listUsers: Handler<Env> = async (req, res) => {
     .all<UserRow>();
   const shopIds = await loadUserShopIds(req.env);
   res.json({ users: rows.results.map((row) => adminUser(row, shopIds)) });
+};
+
+export const listBillers: Handler<Env> = async (req, res) => {
+  const actor = getAuthenticatedUser(req);
+  if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
+  const { shop_id: shopId } = parseQuery(req, billerListQuerySchema);
+  const shop = actor.role === "admin"
+    ? await req.env.DB.prepare("SELECT id FROM shops WHERE id = ? AND active = 1").bind(shopId).first<{ id: string }>()
+    : await req.env.DB.prepare(
+      `SELECT s.id
+       FROM shops AS s
+       INNER JOIN user_shops AS access ON access.shop_id = s.id
+       WHERE s.id = ? AND s.active = 1 AND access.user_id = ?`
+    ).bind(shopId, actor.id).first<{ id: string }>();
+  if (!shop) throw new BlazeError(403, "You do not have access to this shop", { code: "SHOP_ACCESS_DENIED" });
+
+  const rows = await req.env.DB.prepare(
+    `SELECT u.id, u.name, u.role
+     FROM users AS u
+     WHERE u.active = 1
+       AND (u.role = 'admin' OR EXISTS (
+         SELECT 1 FROM user_shops AS assigned
+         WHERE assigned.user_id = u.id AND assigned.shop_id = ?
+       ))
+     ORDER BY CASE WHEN u.id = ? THEN 0 ELSE 1 END, u.name COLLATE NOCASE, u.id
+     LIMIT 100`
+  ).bind(shopId, actor.id).all<BillerRow>();
+  res.json({ billers: rows.results });
 };
 
 const createUser: Handler<Env> = async (req, res) => {
@@ -236,6 +271,7 @@ const revokeSessions: Handler<Env> = async (req, res) => {
 
 export function usersRouter(): Router<Env> {
   const router = new Router<Env>();
+  router.get("/billers", requireAuth, listBillers);
   router.get("/", requireAuth, requireRole("admin"), listUsers);
   router.post("/", requireAuth, requireRole("admin"), createUser);
   router.patch("/", requireAuth, requireRole("admin"), patchUser);

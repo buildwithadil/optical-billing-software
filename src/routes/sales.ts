@@ -271,11 +271,12 @@ function snapshotCustomer(customer: CustomerSaleRow) {
   return { ...customer };
 }
 
-export function responseSale(row: SaleRow, paidPaise: number, fallbackBilledBy: string | null = null) {
+export function responseSale(row: SaleRow, paidPaise: number) {
   const shopSnapshot = parseJsonObject(row.shop_snapshot);
   if (!Object.hasOwn(shopSnapshot, "phone2")) shopSnapshot.phone2 = null;
   shopSnapshot.paper_format = paperFormatFromSnapshot(shopSnapshot);
-  if (typeof shopSnapshot.billed_by !== "string" || !shopSnapshot.billed_by.trim()) shopSnapshot.billed_by = fallbackBilledBy;
+  // A missing historical snapshot cannot be reconstructed from today's user name.
+  if (typeof shopSnapshot.billed_by !== "string" || !shopSnapshot.billed_by.trim()) shopSnapshot.billed_by = null;
   return {
     ...row,
     logo_ids: parseLogoIds(row.logo_ids),
@@ -367,6 +368,28 @@ async function assertShopAccess(env: Env, userId: string, role: string, shopId: 
   if (!row) throw new BlazeError(403, "Forbidden", { code: "SHOP_ACCESS_DENIED" });
 }
 
+async function billedByName(
+  env: Env,
+  actor: { id: string; role: string },
+  shopId: string,
+  selectedUserId: string | null | undefined
+): Promise<{ id: string; name: string }> {
+  const userId = selectedUserId ?? actor.id;
+  const row = await env.DB.prepare(
+    `SELECT u.id, u.name
+     FROM users AS u
+     WHERE u.id = ? AND u.active = 1
+       AND (u.role = 'admin' OR EXISTS (
+         SELECT 1 FROM user_shops AS assigned
+         WHERE assigned.user_id = u.id AND assigned.shop_id = ?
+       ))`
+  ).bind(userId, shopId).first<{ id: string; name: string }>();
+  if (!row) {
+    throw new BlazeError(422, "Select an active billed-by user for this shop", { code: "BILLED_BY_NOT_AVAILABLE" });
+  }
+  return row;
+}
+
 async function loadSaleDetail(env: Env, sale: SaleRow) {
   // Read the status, complete ledger sum, and bounded timeline in one snapshot.
   const [summary, items, payments, prescription] = await env.DB.batch([
@@ -375,10 +398,9 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
                  s.igst_paise, s.round_off_paise, s.total_paise, s.gst_applied, s.tax_inclusive,
        s.shop_snapshot, s.customer_snapshot, s.notes, s.created_by, s.created_at,
       s.cancelled_by, s.cancelled_at, s.cancel_reason,
-      creator.name AS created_by_name,
       COALESCE((SELECT SUM(CASE WHEN kind = 'refund' THEN -amount_paise ELSE amount_paise END)
         FROM payments WHERE sale_id = s.id), 0) AS paid_paise
-      FROM sales AS s LEFT JOIN users AS creator ON creator.id = s.created_by WHERE s.id = ?`).bind(sale.id),
+      FROM sales AS s WHERE s.id = ?`).bind(sale.id),
     env.DB
       .prepare(
          `SELECT id, sale_id, sort_order, category_id, product_id, category_name, name, details_json,
@@ -402,10 +424,10 @@ async function loadSaleDetail(env: Env, sale: SaleRow) {
         FROM prescriptions WHERE id = ? AND customer_id = ?`
      ).bind(sale.prescription_id, sale.customer_id)
   ]);
-  const current = summary.results[0] as unknown as SaleRow & { paid_paise: number; created_by_name: string | null };
+  const current = summary.results[0] as unknown as SaleRow & { paid_paise: number };
   const shopLogoDataUrl = await resolveShopLogo(env, parseJsonObject(current.shop_snapshot));
   return {
-     ...responseSale(current, current.paid_paise, current.created_by_name ?? null),
+     ...responseSale(current, current.paid_paise),
      shop_logo_data_url: shopLogoDataUrl,
      items: items.results.map((row) => responseSaleItem(row as unknown as SaleItemRow)),
     payments: payments.results,
@@ -466,6 +488,7 @@ const createSale: Handler<Env> = async (req, res) => {
   ).bind(input.shop_id).first<ShopSaleRow>();
   if (!shop) throw new BlazeError(404, "Shop not found", { code: "SHOP_NOT_FOUND" });
   await assertShopAccess(req.env, actor.id, actor.role, shop.id);
+  const billedBy = await billedByName(req.env, actor, shop.id, input.billed_by_user_id);
   const customer = await req.env.DB.prepare("SELECT id, name, phone, alt_phone, email, address, state_code, dob, notes FROM customers WHERE id = ?").bind(input.customer_id).first<CustomerSaleRow>();
   if (!customer) throw new BlazeError(404, "Customer not found", { code: "CUSTOMER_NOT_FOUND" });
 
@@ -511,7 +534,7 @@ const createSale: Handler<Env> = async (req, res) => {
   }
   const fy = financialYear(new Date());
   const createdAt = new Date().toISOString();
-  const shopSnapshot = JSON.stringify(snapshotShop(shop, actor.name));
+  const shopSnapshot = JSON.stringify(snapshotShop(shop, billedBy.name));
   const customerSnapshot = JSON.stringify(snapshotCustomer(customer));
   // A zero advance is an unpaid sale, not a zero-valued ledger row.
   const firstPayment = input.first_payment?.amount_paise ? input.first_payment : null;
@@ -630,7 +653,7 @@ const createSale: Handler<Env> = async (req, res) => {
       action: "sale.create",
       entity: "sales",
       entityId: input.id,
-      metadata: { total_paise: totals.total_paise, item_count: totals.lines.length, gst_applied: gstApplied, first_payment: Boolean(firstPayment), delivery_date: input.delivery_date ?? null, logo_count: logoIds.length },
+      metadata: { total_paise: totals.total_paise, item_count: totals.lines.length, gst_applied: gstApplied, first_payment: Boolean(firstPayment), delivery_date: input.delivery_date ?? null, logo_count: logoIds.length, billed_by_user_id: billedBy.id, billed_by_name: billedBy.name },
       at: createdAt
     })
   ];

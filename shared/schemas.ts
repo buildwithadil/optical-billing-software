@@ -406,6 +406,12 @@ export const userCreateSchema = z.object({
   }
 });
 
+/** Minimal shop-scoped identities for invoice attribution, not user administration. */
+export const billerListQuerySchema = z.object({ shop_id: z.string().uuid() }).strict();
+export const billerSchema = z.object({ id: z.string().uuid(), name: z.string(), role: roleSchema });
+export const billerListResponseSchema = z.object({ billers: z.array(billerSchema) });
+export type Biller = z.infer<typeof billerSchema>;
+
 export const userPatchSchema = z.object({
   id: z.string().uuid(),
   name: nameSchema.optional(),
@@ -600,6 +606,7 @@ export const saleCreateSchema = z.object({
   shop_id: z.string().uuid(),
   customer_id: z.string().uuid(),
   prescription_id: z.string().uuid().nullable().optional(),
+  billed_by_user_id: z.string().uuid().nullable().optional(),
   delivery_date: deliveryDateSchema.nullable().optional(),
   logo_ids: z.array(z.string().uuid()).max(20).superRefine((ids, ctx) => {
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", message: "Choose each brand logo only once" });
