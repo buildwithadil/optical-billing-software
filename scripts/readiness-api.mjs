@@ -64,6 +64,7 @@ await check("keeper category create/rename allowed; hide/reorder denied; admin d
   await expect(admin, "PATCH", "/api/categories", { id: category.id, active: false }, 200);
   assert.ok(!(await keeper("GET", "/api/categories")).body.categories.some((value) => value.id === category.id));
   assert.ok((await admin("GET", "/api/categories?include_inactive=1")).body.categories.some((value) => value.id === category.id && !value.active));
+  await expect(admin, "PATCH", "/api/categories", { id: category.id, active: true }, 200);
 });
 const lens = await expect(keeper, "POST", "/api/lens-names", { name: "Readiness lens" }, 201);
 await check("lens endpoint keeper create/rename; hide/reorder admin-only", async () => {
@@ -77,6 +78,14 @@ await check("lens endpoint keeper create/rename; hide/reorder admin-only", async
   assert.ok((await expect(admin, "GET", "/api/lens-names?include_inactive=1", undefined, 200)).lens_names.some((value) => value.id === lens.id && !value.active && value.sort_order === 7));
   await expect(admin, "PATCH", "/api/lens-names", { id: lens.id, active: true }, 200);
 });
+const unusedCategory = await expect(admin, "POST", "/api/categories", { name: "Readiness unused category" }, 201);
+const unusedLens = await expect(admin, "POST", "/api/lens-names", { name: "Readiness unused lens" }, 201);
+await check("unused catalog rows are permanently removed", async () => {
+  assert.equal((await expect(admin, "DELETE", `/api/categories/${unusedCategory.id}`, undefined, 200)).outcome, "deleted");
+  assert.equal((await expect(admin, "DELETE", `/api/lens-names/${unusedLens.id}`, undefined, 200)).outcome, "deleted");
+  assert.ok(!(await expect(admin, "GET", "/api/categories?include_inactive=1", undefined, 200)).categories.some((value) => value.id === unusedCategory.id));
+  assert.ok(!(await expect(admin, "GET", "/api/lens-names?include_inactive=1", undefined, 200)).lens_names.some((value) => value.id === unusedLens.id));
+});
 const customer = await expect(admin, "POST", "/api/customers", { name: "Readiness Customer", phone: "9000000099" }, 201);
 await check("minimal customer and shared phone", async () => {
   const other = await expect(keeper, "POST", "/api/customers", { name: "Readiness Family", phone: customer.phone }, 201);
@@ -89,6 +98,11 @@ const makeSale = (shop, extra = {}) => ({ id: randomUUID(), shop_id: shop.id, cu
 const brandImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 const brandLogo = await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Brand", data_url: brandImage, sort_order: 10, active: true }, 201);
 const earlierBrandLogo = await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Earlier Brand", data_url: brandImage, sort_order: 5, active: true }, 201);
+const unusedBrandLogo = await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Unused Brand", data_url: brandImage, sort_order: 15, active: true }, 201);
+await check("unused brand logo is permanently removed", async () => {
+  assert.equal((await expect(admin, "DELETE", `/api/brand-logos/${unusedBrandLogo.id}`, undefined, 200)).outcome, "deleted");
+  assert.ok(!(await expect(admin, "GET", "/api/brand-logos", undefined, 200)).brand_logos.some((logo) => logo.id === unusedBrandLogo.id));
+});
 await check("brand logo limit is seven active logos", async () => {
   for (let index = 0; index < 5; index += 1) await expect(admin, "POST", "/api/brand-logos", { name: `Readiness Extra ${index}`, data_url: brandImage, sort_order: 20 + index, active: true }, 201);
   await expect(admin, "POST", "/api/brand-logos", { name: "Readiness Eighth", data_url: brandImage, sort_order: 99, active: true }, 409);
@@ -114,7 +128,7 @@ await check("sale item contract rejects removed name and HSN fields with 422", a
     await expect(admin, "POST", "/api/sales", input, 422);
   }
 });
-const inclusiveInput = makeSale(gst, { items: [{ category_name: "Lens", lens_name: lens.name, qty: 1, unit_price_paise: 11800, gst_rate_bp: 1800 }], prescription_id: prescription.id, delivery_date: deliveryDate, first_payment: { id: randomUUID(), method: "upi", amount_paise: 2000 } });
+const inclusiveInput = makeSale(gst, { items: [{ category_id: category.id, category_name: "Lens", lens_name: lens.name, qty: 1, unit_price_paise: 11800, gst_rate_bp: 1800 }], prescription_id: prescription.id, delivery_date: deliveryDate, first_payment: { id: randomUUID(), method: "upi", amount_paise: 2000 } });
 const inclusive = await expect(admin, "POST", "/api/sales", inclusiveInput, 201);
 await check("inclusive GST, typed rate, Lens prescription, advance", async () => {
   assert.equal(inclusive.taxable_paise, 10000); assert.equal(inclusive.cgst_paise + inclusive.sgst_paise, 1800); assert.equal(inclusive.paid_paise, 2000); assert.equal(inclusive.payments[0].kind, "advance");
@@ -128,6 +142,22 @@ const exclusive = await expect(admin, "POST", "/api/sales", makeSale(gst, { logo
 await check("exclusive GST with percent discount", async () => {
   assert.equal(exclusive.tax_inclusive, false); assert.equal(exclusive.discount_paise, 1000); assert.equal(exclusive.taxable_paise, 9000); assert.equal(exclusive.cgst_paise + exclusive.sgst_paise, 1620); assert.equal(exclusive.total_paise, 10600);
   assert.deepEqual(exclusive.logo_ids, [brandLogo.id, earlierBrandLogo.id]);
+});
+await check("referenced catalog and brand rows hide and preserve snapshots", async () => {
+  assert.equal((await expect(admin, "DELETE", `/api/categories/${category.id}`, undefined, 200)).outcome, "hidden");
+  assert.equal((await expect(admin, "DELETE", `/api/lens-names/${lens.id}`, undefined, 200)).outcome, "hidden");
+  assert.equal((await expect(admin, "DELETE", `/api/brand-logos/${brandLogo.id}`, undefined, 200)).outcome, "hidden");
+  const retained = await expect(admin, "GET", `/api/sales/${inclusive.id}`, undefined, 200);
+  assert.equal(retained.items[0].category_name, "Readiness updated");
+  assert.equal(retained.items[0].lens_name, "Readiness clear lens");
+  assert.ok(retained.logo_ids.includes(brandLogo.id));
+  assert.ok((await expect(admin, "GET", "/api/categories?include_inactive=1", undefined, 200)).categories.some((value) => value.id === category.id && !value.active));
+  assert.ok((await expect(admin, "GET", "/api/lens-names?include_inactive=1", undefined, 200)).lens_names.some((value) => value.id === lens.id && !value.active));
+  // Restore the disposable fixture for the following browser/PDF assertions;
+  // the hide outcome and preserved snapshot were already verified above.
+  await expect(admin, "PATCH", "/api/categories", { id: category.id, active: true }, 200);
+  await expect(admin, "PATCH", "/api/lens-names", { id: lens.id, active: true }, 200);
+  await expect(admin, "PATCH", "/api/brand-logos", { id: brandLogo.id, active: true }, 200);
 });
 const plainSale = await expect(admin, "POST", "/api/sales", makeSale(plain, { logo_ids: [], discount: { type: "amount", amount_paise: 123 } }), 201);
 await check("non-GST request omits tax fields; server zeros tax", async () => {
@@ -172,6 +202,11 @@ await check("report payment sums and per-shop invoice counters", async () => {
   assert.equal(inclusive.invoice_no.endsWith("0001"), true); assert.equal(exclusive.invoice_no.endsWith("0002"), true); assert.equal(plainSale.invoice_no.endsWith("0001"), true);
 });
 const matrix = await permissionMatrix({ clients: { none, shopkeeper: keeper, admin }, gst, plain, user, customer, sale: inclusive, category, lens, brandLogo });
+// Matrix checks intentionally exercise the hide path. Leave the disposable
+// fixture usable by the browser/offline checks that follow.
+await expect(admin, "PATCH", "/api/categories", { id: category.id, active: true }, 200);
+await expect(admin, "PATCH", "/api/lens-names", { id: lens.id, active: true }, 200);
+await expect(admin, "PATCH", "/api/brand-logos", { id: brandLogo.id, active: true }, 200);
 await check("every mounted route permission matrix", async () => assert.deepEqual(matrix.filter((row) => row.expected !== row.actual), []));
 await check("export whitelist and shop-delete rules", async () => {
   await expect(admin, "GET", "/api/export/customers.csv", undefined, 200);
