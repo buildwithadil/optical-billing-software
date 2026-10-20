@@ -124,6 +124,7 @@
   @media (min-width: 768px) { .settings-group > summary { display: none; } .settings-group > div { display: block; } }
   * { box-shadow: none !important; background-image: none !important; }
   @keyframes skeleton-pulse { 0%, 100% { opacity: .48; } 50% { opacity: .78; } }
+  @keyframes catalog-row-flash { 0% { background-color: rgb(var(--fg) / 0.12); } 100% { background-color: transparent; } }
 }
 
 @layer utilities {

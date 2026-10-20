@@ -1,7 +1,7 @@
 import { BlazeRequest, type Handler } from "blazefw";
 import { describe, expect, test, vi } from "vitest";
-import { createCategory, ensureCategoryNameIndex, patchCategory } from "./categories";
-import { createLensName, patchLensName } from "./lens-names";
+import { createCategory, ensureCategoryNameIndex, patchCategory, removeCategory } from "./categories";
+import { createLensName, patchLensName, removeLensName } from "./lens-names";
 import { setAuthenticatedUser, type Role } from "../lib/session";
 import type { Env } from "../types";
 
@@ -31,11 +31,11 @@ function response() {
   return { json: vi.fn(), status: vi.fn().mockReturnThis() };
 }
 
-async function invoke(handler: Handler<Env>, env: Env, role: Role, method: "POST" | "PATCH", body: unknown, res = response()) {
+async function invoke(handler: Handler<Env>, env: Env, role: Role, method: "POST" | "PATCH" | "DELETE", body?: unknown, res = response()) {
   const req = new BlazeRequest(new Request("https://example.test/api/catalog", {
     method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body)
   }), env, {} as ExecutionContext);
   setAuthenticatedUser(req, { id: actorId, username: "actor", name: "Actor", role });
   await handler(req, res as never, (() => undefined) as never);
@@ -158,5 +158,39 @@ describe("category migration compatibility", () => {
     await expect(invoke(createCategory, db.env, "shopkeeper", "POST", { name: "Lens", active: true })).rejects.toMatchObject({ status: 403 });
     await expect(invoke(createCategory, db.env, "shopkeeper", "POST", { name: "Lens", sort_order: 0 })).rejects.toMatchObject({ status: 403 });
     expect(db.batch).not.toHaveBeenCalled();
+  });
+});
+
+describe("catalog removal", () => {
+  test("permanently deletes an unused category and audits the outcome", async () => {
+    const db = mockDatabase();
+    db.first.mockResolvedValueOnce({ id, name: "Unused", active: 1 }).mockResolvedValueOnce({ sale_item_count: 0, product_count: 0, product_sale_item_count: 0 });
+    const res = await invoke(removeCategory, db.env, "admin", "DELETE", undefined);
+    expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "deleted", message: "Category removed." });
+    const statements = db.batch.mock.calls[0]?.[0] as Array<{ sql: string }>;
+    expect(statements.some((statement) => statement.sql.includes("DELETE FROM categories"))).toBe(true);
+    expect(statements.some((statement) => statement.sql.includes("INSERT INTO audit_log"))).toBe(true);
+  });
+
+  test("hides a category used on a past bill", async () => {
+    const db = mockDatabase();
+    db.first.mockResolvedValueOnce({ id, name: "Used", active: 1 }).mockResolvedValueOnce({ sale_item_count: 1, product_count: 0, product_sale_item_count: 0 });
+    const res = await invoke(removeCategory, db.env, "admin", "DELETE");
+    expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "hidden", message: "Used on past bills, so it was hidden. Bills keep their name." });
+    expect((db.batch.mock.calls[0]?.[0] as Array<{ sql: string }>)[0]?.sql).toContain("UPDATE categories SET active = 0");
+  });
+
+  test.each([removeCategory, removeLensName])("denies shopkeeper removal", async (handler) => {
+    const db = mockDatabase();
+    await expect(invoke(handler, db.env, "shopkeeper", "DELETE")).rejects.toMatchObject({ status: 403 });
+    expect(db.batch).not.toHaveBeenCalled();
+  });
+
+  test("hides a lens name referenced by a bill snapshot", async () => {
+    const db = mockDatabase();
+    db.first.mockResolvedValueOnce({ id, name: "Clear", active: 1 }).mockResolvedValueOnce({ count: 1 });
+    const res = await invoke(removeLensName, db.env, "admin", "DELETE");
+    expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "hidden", message: "Used on past bills, so it was hidden. Bills keep their name." });
+    expect((db.batch.mock.calls[0]?.[0] as Array<{ sql: string }>)[0]?.sql).toContain("UPDATE lens_names SET active = 0");
   });
 });

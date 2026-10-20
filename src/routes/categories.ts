@@ -78,6 +78,47 @@ const listCategories: Handler<Env> = async (req, res) => {
   res.json({ categories: rows.results.map(categoryResponse) });
 };
 
+export const removeCategory: Handler<Env> = async (req, res) => {
+  const actor = getAuthenticatedUser(req);
+  if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
+  if (actor.role !== "admin") throw new BlazeError(403, "Only admins can remove categories", { code: "INSUFFICIENT_PERMISSIONS" });
+  const id = req.params.id;
+  const existing = await req.env.DB.prepare("SELECT id, name, active FROM categories WHERE id = ?").bind(id).first<{ id: string; name: string; active: number }>();
+  if (!existing) throw new BlazeError(404, "Category not found", { code: "CATEGORY_NOT_FOUND" });
+
+  const references = await req.env.DB.prepare(
+    `SELECT
+       (SELECT COUNT(*) FROM sale_items WHERE category_id = ?) AS sale_item_count,
+       (SELECT COUNT(*) FROM products WHERE category_id = ?) AS product_count,
+       (SELECT COUNT(*) FROM sale_items AS used_items INNER JOIN products AS used_products ON used_products.id = used_items.product_id WHERE used_products.category_id = ?) AS product_sale_item_count`
+  ).bind(id, id, id).first<{ sale_item_count: number; product_count: number; product_sale_item_count: number }>();
+  const saleItemCount = Number(references?.sale_item_count ?? 0);
+  const productCount = Number(references?.product_count ?? 0);
+  const productSaleItemCount = Number(references?.product_sale_item_count ?? 0);
+  const used = saleItemCount > 0 || productSaleItemCount > 0;
+  const at = new Date().toISOString();
+  const outcome = used ? "hidden" : "deleted";
+  const statements: D1PreparedStatement[] = [];
+  if (used) {
+    statements.push(req.env.DB.prepare("UPDATE categories SET active = 0 WHERE id = ?").bind(id));
+  } else {
+    // Products are unused by the current application. Remove only products that
+    // have no issued sale-item reference, so both category FKs remain valid.
+    statements.push(req.env.DB.prepare("DELETE FROM products WHERE category_id = ? AND id NOT IN (SELECT product_id FROM sale_items WHERE product_id IS NOT NULL)").bind(id));
+    statements.push(req.env.DB.prepare("DELETE FROM categories WHERE id = ?").bind(id));
+  }
+  statements.push(auditStatement(req.env, {
+    userId: actor.id,
+    action: "category.remove",
+    entity: "categories",
+    entityId: id,
+    metadata: { name: existing.name, outcome, sale_item_count: saleItemCount, product_count: productCount, product_sale_item_count: productSaleItemCount },
+    at
+  }));
+  await req.env.DB.batch(statements);
+  res.json({ ok: true, outcome, message: used ? "Used on past bills, so it was hidden. Bills keep their name." : "Category removed." });
+};
+
 export const createCategory: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
@@ -173,5 +214,6 @@ export function categoriesRouter(): Router<Env> {
   router.get("/", requireAuth, listCategories);
   router.post("/", requireAuth, createCategory);
   router.patch("/", requireAuth, patchCategory);
+  router.delete("/:id", requireAuth, removeCategory);
   return router;
 }

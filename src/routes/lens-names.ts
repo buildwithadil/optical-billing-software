@@ -58,6 +58,33 @@ const listLensNames: Handler<Env> = async (req, res) => {
   res.json({ lens_names: rows.results.map(lensNameResponse) });
 };
 
+export const removeLensName: Handler<Env> = async (req, res) => {
+  const actor = getAuthenticatedUser(req);
+  if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
+  if (actor.role !== "admin") throw new BlazeError(403, "Only admins can remove lens names", { code: "INSUFFICIENT_PERMISSIONS" });
+  const id = req.params.id;
+  const existing = await req.env.DB.prepare("SELECT id, name, active FROM lens_names WHERE id = ?").bind(id).first<LensNameRow>();
+  if (!existing) throw new BlazeError(404, "Lens name not found", { code: "LENS_NAME_NOT_FOUND" });
+  const references = await req.env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM sale_items WHERE json_valid(details_json) = 1 AND json_extract(details_json, '$.lens_name') = ? COLLATE NOCASE"
+  ).bind(existing.name).first<{ count: number }>();
+  const referenceCount = Number(references?.count ?? 0);
+  const used = referenceCount > 0;
+  const at = new Date().toISOString();
+  await req.env.DB.batch([
+    used ? req.env.DB.prepare("UPDATE lens_names SET active = 0 WHERE id = ?").bind(id) : req.env.DB.prepare("DELETE FROM lens_names WHERE id = ?").bind(id),
+    auditStatement(req.env, {
+      userId: actor.id,
+      action: "lens_name.remove",
+      entity: "lens_names",
+      entityId: id,
+      metadata: { name: existing.name, outcome: used ? "hidden" : "deleted", reference_count: referenceCount },
+      at
+    })
+  ]);
+  res.json({ ok: true, outcome: used ? "hidden" : "deleted", message: used ? "Used on past bills, so it was hidden. Bills keep their name." : "Lens name removed." });
+};
+
 export const createLensName: Handler<Env> = async (req, res) => {
   const actor = getAuthenticatedUser(req);
   if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
@@ -138,5 +165,6 @@ export function lensNamesRouter(): Router<Env> {
   router.get("/", requireAuth, listLensNames);
   router.post("/", requireAuth, createLensName);
   router.patch("/", requireAuth, patchLensName);
+  router.delete("/:id", requireAuth, removeLensName);
   return router;
 }
