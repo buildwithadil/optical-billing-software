@@ -1,26 +1,23 @@
-# Production readiness — current handover
+# Production readiness — current handover (20 October 2026)
 
-## Latest verdict: NO-GO — final handover verification pending
+## Latest verdict: LOCAL HANDOVER READINESS PASS — OWNER CHECKS OPEN
 
-The repository has a local customer-search readiness pass from `v1.4.3-search`,
-plus focused catalog and brand-logo removal checks on `feat/final-handover`.
-This is not a production approval. The final fresh/upgraded databases and full
-browser/offline/security suite must be rerun after the handover changes, and the
-owner still needs Cloudflare plan/CPU, quota, recovery, settlement, physical
-printing, device, and accounting sign-off.
+The final handover changes pass the fresh and upgraded disposable-local runs.
+This is not a production approval. The owner still needs Cloudflare plan/CPU,
+quota, recovery, settlement, physical printing, device, and accounting sign-off.
 
 ## Current evidence
 
 | Area | Latest actual evidence | Status |
 |---|---|---|
-| Customer search/logo baseline | v1.4.3 fresh and upgraded disposable DB runs; 23/23 API groups, 174/174 matrix checks, 51/51 browser groups, offline/PDF/security checks | PASS locally; rerun required after handover |
+| Customer search/logo baseline | Fresh and upgraded disposable DB runs; 26/26 API groups, 183/183 matrix checks, 51/51 browser groups per DB, offline/PDF/security checks | PASS locally |
 | TypeScript | `npm run typecheck` after catalog/logo removal changes | PASS |
-| Focused catalog removal | 35 route/catalog tests; unused rows delete, referenced rows hide, keeper DELETE is 403 | PASS focused |
-| Focused brand removal | Brand-logo route tests cover delete, hide, audit path, and keeper 403 | PASS focused |
-| Full unit suite | Must be rerun on the final release commit | PENDING |
-| Production build/dry run | Must be rerun on the final release commit | PENDING |
-| Fresh database | Apply all migrations to a new local D1 and run full flow | PENDING |
-| Upgraded database | Preserve old data/admin and apply the final migration set | PENDING |
+| Focused catalog removal | 35 route/catalog tests; unused rows delete, referenced rows hide, keeper DELETE is 403 | PASS |
+| Focused brand removal | Brand-logo route tests cover delete, hide, audit path, and keeper 403 | PASS |
+| Full unit suite | `npm test`: 40 files / 298 tests | PASS |
+| Production build/dry run | `npm run build`: Vite assets and Wrangler dry-run | PASS |
+| Fresh database | Migrations 0001–0008, setup, API/matrix/browser/offline/security flow | PASS locally |
+| Upgraded database | Existing admin/data on 0001–0007, apply 0008, retain closed setup, rerun full flow | PASS locally |
 | Cloudflare plan/CPU/D1 metadata | Local emulator does not prove these values | OWNER OPEN |
 | Recovery, UPI, physical print, devices, accounting | Requires owner environment/sign-off | NOT TESTED |
 
@@ -32,7 +29,18 @@ schema change. The server checks references first, hides used rows, permanently
 deletes unused rows, and audits the outcome. Old invoice snapshots remain the
 source of truth.
 
-## Required final gates
+## Recorded final local gates
+
+The fresh run used a new local D1 at port 8928; the upgrade run preserved an
+existing admin on 0001–0007, applied 0008, and ran at port 8931. Both runs
+verified unused catalog/logo deletion, referenced-row hiding, audit outcomes,
+sale snapshots, logo-slot behavior, and the route matrix. Browser
+assertions passed 51/51 at 360, 768, and 1280 pixels on each database. Offline
+unpaid and paid retries, validation (32 cases), search scopes, security (8/8),
+boundaries, concurrency, and PDF assertions passed on both runs. Generated
+fixtures and logs stayed outside the repository.
+
+## Required production gates
 
 Run these on a new private local persistence directory and keep all credentials,
 fixtures, logs, PDF tooling, and databases outside git:
