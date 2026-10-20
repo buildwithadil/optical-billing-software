@@ -225,6 +225,12 @@ function CatalogRemoveSheet({ item, kind, open, busy, onClose, onRemove }: { ite
   </BottomSheet>;
 }
 
+function BrandLogoRemoveSheet({ logo, open, busy, onClose, onRemove }: { logo: BrandLogo | null; open: boolean; busy: boolean; onClose: () => void; onRemove: () => Promise<void> }) {
+  return <BottomSheet open={open} title="Remove brand logo" onClose={onClose}>
+    <div className="space-y-4"><p className="text-sm text-muted">Remove <span className="font-semibold text-fg">{logo?.name}</span>? If it appears on a past bill, it will be hidden instead so that bill keeps its logo.</p><div className="flex flex-wrap gap-3"><Button variant="secondary" type="button" disabled={busy} onClick={onClose}>Cancel</Button><Button variant="danger-solid" type="button" loading={busy} onClick={() => void onRemove()}>Remove</Button></div></div>
+  </BottomSheet>;
+}
+
 function CatalogList({ title, kind, items, onReload }: { title: string; kind: "category" | "lens"; items: CatalogListItem[]; onReload: () => Promise<void> }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -334,6 +340,9 @@ function BrandLogosSection() {
   const [newFileBusy, setNewFileBusy] = useState(false);
   const [newBusy, setNewBusy] = useState(false);
   const [newError, setNewError] = useState<string | null>(null);
+  const [removeLogo, setRemoveLogo] = useState<BrandLogo | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const toast = useToast();
 
   const ordered = [...logos].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
 
@@ -471,6 +480,21 @@ function BrandLogosSection() {
     }
   }
 
+  async function removeLogoConfirmed(): Promise<void> {
+    if (!removeLogo || removeBusy) return;
+    setRemoveBusy(true);
+    try {
+      const response = await deleteRequest<{ outcome?: "deleted" | "hidden"; message?: string }>(`/api/brand-logos/${encodeURIComponent(removeLogo.id)}`);
+      replaceLogos(response.outcome === "deleted" ? logos.filter((logo) => logo.id !== removeLogo.id) : logos.map((logo) => logo.id === removeLogo.id ? { ...logo, active: false } : logo));
+      setRemoveLogo(null);
+      toast.show(response.message ?? "Brand logo removed.");
+    } catch (caught) {
+      toast.showError(caught);
+    } finally {
+      setRemoveBusy(false);
+    }
+  }
+
   if (user?.role !== "admin") return null;
 
   return <section className="mt-10 max-w-[960px] border-t border-rule pt-8" aria-labelledby="brand-logos-title">
@@ -483,7 +507,7 @@ function BrandLogosSection() {
         return <article className="border border-rule bg-surface p-4" key={logo.id}>
           <div className="flex h-28 items-center justify-center border border-rule bg-bg p-2"><img className="max-h-[100px] max-w-full object-contain" src={logo.data_url} alt={logo.name} /></div>
           <div className="mt-4"><Input label="Name" maxLength={40} value={nameDrafts[logo.id] ?? logo.name} disabled={saving} onChange={(event) => setNameDrafts((current) => ({ ...current, [logo.id]: event.target.value }))} onBlur={() => void saveName(logo)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />{status?.error ? <p className="mt-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3"><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" role="switch" aria-label={`Hide ${logo.name}`} checked={!logo.active} disabled={saving} onChange={() => void patchLogo(logo, { active: !logo.active })} />Hide</label><div className="flex gap-1"><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} left`} disabled={saving || index === 0} onClick={() => void moveLogo(logo, -1)}><ChevronLeft className="size-4" /></Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} right`} disabled={saving || index === ordered.length - 1} onClick={() => void moveLogo(logo, 1)}><ChevronRight className="size-4" /></Button></div></div>
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3"><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" role="switch" aria-label={`Hide ${logo.name}`} checked={!logo.active} disabled={saving} onChange={() => void patchLogo(logo, { active: !logo.active })} />Hide</label><div className="flex items-center gap-1"><Button variant="danger-link" size="inline" type="button" disabled={saving || removeBusy} onClick={() => setRemoveLogo(logo)}>Remove</Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} left`} disabled={saving || index === 0} onClick={() => void moveLogo(logo, -1)}><ChevronLeft className="size-4" /></Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} right`} disabled={saving || index === ordered.length - 1} onClick={() => void moveLogo(logo, 1)}><ChevronRight className="size-4" /></Button></div></div>
           {status?.saved ? <p className="mt-3 inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Saved</p> : null}
         </article>;
       })}
@@ -495,6 +519,7 @@ function BrandLogosSection() {
         <Button className="mt-3 w-full" variant="secondary" type="button" disabled={newFileBusy} loading={newBusy} onClick={() => void addLogo()}><Plus className="size-4" />Add logo</Button>
       </article>
     </div>}
+    <BrandLogoRemoveSheet logo={removeLogo} open={removeLogo !== null} busy={removeBusy} onClose={() => { if (!removeBusy) setRemoveLogo(null); }} onRemove={removeLogoConfirmed} />
   </section>;
 }
 

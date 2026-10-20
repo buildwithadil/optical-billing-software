@@ -1,7 +1,7 @@
 import { BlazeRequest } from "blazefw";
 import { describe, expect, test, vi } from "vitest";
 import { brandLogoInputSchema, brandLogoPatchSchema, MAX_BRAND_LOGO_DATA_URL_LENGTH } from "../../shared/schemas";
-import { brandLogoPatchUpdate, brandLogoResponse, createBrandLogo, listBrandLogos, patchBrandLogo } from "./brand-logos";
+import { brandLogoPatchUpdate, brandLogoResponse, createBrandLogo, listBrandLogos, patchBrandLogo, removeBrandLogo } from "./brand-logos";
 import { setAuthenticatedUser } from "../lib/session";
 import type { Env } from "../types";
 
@@ -30,23 +30,24 @@ function database(firstValue: unknown, changes: number) {
   });
   const batch = vi.fn().mockResolvedValue([{ meta: { changes } }, { meta: { changes } }]);
   const env = { DB: { prepare, batch } } as unknown as Env;
-  return { env, prepare, statements, batch };
+  return { env, first, prepare, statements, batch };
 }
 
-function request(body: unknown, env: Env): BlazeRequest<Env> {
+function request(body: unknown, env: Env, method: "POST" | "DELETE" = "POST"): BlazeRequest<Env> {
   return new BlazeRequest(new Request("https://example.test/api/brand-logos", {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+    body: body === undefined ? undefined : JSON.stringify(body)
   }), env, {} as ExecutionContext);
 }
 
 async function invoke(
-  handler: typeof createBrandLogo | typeof patchBrandLogo,
+  handler: typeof createBrandLogo | typeof patchBrandLogo | typeof removeBrandLogo,
   db: ReturnType<typeof database>,
-  body: unknown
+  body?: unknown,
+  method: "POST" | "DELETE" = "POST"
 ) {
-  const req = request(body, db.env);
+  const req = request(body, db.env, method);
   setAuthenticatedUser(req, { id, username: "admin", name: "Admin", role: "admin" });
   const res = { json: vi.fn(), status: vi.fn().mockReturnThis() };
   await handler(req, res as never, (() => undefined) as never);
@@ -108,5 +109,28 @@ describe("brand logo API payloads", () => {
       meta: { code: "BRAND_LOGO_ACTIVE_CAP" }
     });
     expect(db.statements[1]?.sql).toContain("COUNT(*) FROM brand_logos WHERE active = 1");
+  });
+
+  test("deletes an unused logo and audits it", async () => {
+    const db = database({ id, name: "Ray-Ban", active: 1 }, 1);
+    db.first.mockResolvedValueOnce({ id, name: "Ray-Ban", active: 1 }).mockResolvedValueOnce({ count: 0 });
+    const res = await invoke(removeBrandLogo, db, undefined, "DELETE");
+    expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "deleted", message: "Brand logo removed." });
+    expect(db.statements.some((statement) => statement.sql.includes("DELETE FROM brand_logos"))).toBe(true);
+  });
+
+  test("hides a logo referenced by a past bill", async () => {
+    const db = database({ id, name: "Ray-Ban", active: 1 }, 1);
+    db.first.mockResolvedValueOnce({ id, name: "Ray-Ban", active: 1 }).mockResolvedValueOnce({ count: 2 });
+    const res = await invoke(removeBrandLogo, db, undefined, "DELETE");
+    expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "hidden", message: "Bills already issued keep it" });
+    expect(db.statements.some((statement) => statement.sql.includes("UPDATE brand_logos SET active = 0"))).toBe(true);
+  });
+
+  test("does not let a shopkeeper remove a logo", async () => {
+    const db = database(null, 1);
+    const req = request(undefined, db.env, "DELETE");
+    setAuthenticatedUser(req, { id, username: "shopkeeper", name: "Shopkeeper", role: "shopkeeper" });
+    await expect(removeBrandLogo(req, { json: vi.fn() } as never, (() => undefined) as never)).rejects.toMatchObject({ status: 403 });
   });
 });

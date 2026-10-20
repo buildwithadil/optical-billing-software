@@ -133,10 +133,37 @@ export const patchBrandLogo: Handler<Env> = async (req, res) => {
   res.json(row ? brandLogoResponse(row) : { id: input.id });
 };
 
+export const removeBrandLogo: Handler<Env> = async (req, res) => {
+  const actor = getAuthenticatedUser(req);
+  if (!actor) throw new BlazeError(401, "Unauthorized", { code: "UNAUTHORIZED" });
+  if (actor.role !== "admin") throw new BlazeError(403, "Only admins can remove brand logos", { code: "INSUFFICIENT_PERMISSIONS" });
+  const id = req.params.id;
+  const existing = await req.env.DB.prepare("SELECT id, name, active FROM brand_logos WHERE id = ?").bind(id).first<Pick<BrandLogoRow, "id" | "name" | "active">>();
+  if (!existing) throw new BlazeError(404, "Brand logo not found", { code: "BRAND_LOGO_NOT_FOUND" });
+  const references = await req.env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM sales WHERE json_valid(sales.logo_ids) = 1 AND EXISTS (SELECT 1 FROM json_each(sales.logo_ids) WHERE json_each.value = ?)"
+  ).bind(id).first<{ count: number }>();
+  const referenceCount = Number(references?.count ?? 0);
+  const used = referenceCount > 0;
+  const at = new Date().toISOString();
+  await req.env.DB.batch([
+    used ? req.env.DB.prepare("UPDATE brand_logos SET active = 0 WHERE id = ?").bind(id) : req.env.DB.prepare("DELETE FROM brand_logos WHERE id = ?").bind(id),
+    auditAfterChange(req.env, {
+      userId: actor.id,
+      action: "brand_logo.remove",
+      entityId: id,
+      metadata: { name: existing.name, outcome: used ? "hidden" : "deleted", reference_count: referenceCount },
+      at
+    })
+  ]);
+  res.json({ ok: true, outcome: used ? "hidden" : "deleted", message: used ? "Bills already issued keep it" : "Brand logo removed." });
+};
+
 export function brandLogosRouter(): Router<Env> {
   const router = new Router<Env>();
   router.get("/", requireAuth, listBrandLogos);
   router.post("/", requireAuth, requireRole("admin"), createBrandLogo);
   router.patch("/", requireAuth, requireRole("admin"), patchBrandLogo);
+  router.delete("/:id", requireAuth, requireRole("admin"), removeBrandLogo);
   return router;
 }
