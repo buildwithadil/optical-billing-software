@@ -227,19 +227,26 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
   const [editingName, setEditingName] = useState("");
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [rowState, setRowState] = useState<Record<string, { saved?: boolean; error?: string }>>({});
+  const [rowState, setRowState] = useState<Record<string, { saved?: boolean; added?: boolean; error?: string }>>({});
   const skipBlur = useRef(false);
+  const newInputRef = useRef<HTMLInputElement>(null);
   const ordered = [...items].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name));
   const visible = ordered.filter((item) => item.active);
   const hidden = ordered.filter((item) => !item.active);
   const path = kind === "category" ? "/api/categories" : "/api/lens-names";
   const errorFor = (caught: unknown) => errorText(caught);
   function markSaved(id: string) { setRowState((current) => ({ ...current, [id]: { saved: true } })); window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800); }
+  function markAdded(id: string) { setRowState((current) => ({ ...current, [id]: { added: true } })); window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800); }
   async function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const result = catalogNameSchema.safeParse(newName);
+    event.preventDefault(); const result = catalogNameSchema.safeParse(newName.trim());
     if (!result.success) { setNewError(result.error.issues[0]?.message ?? "Enter a valid name"); return; }
     setSavingId("new"); setNewError(null);
-    try { await jsonRequest(path, "POST", kind === "category" ? { name: result.data, sort_order: ordered.length, active: true } : { name: result.data }); setNewName(""); await onReload(); }
+    try {
+      const created = await jsonRequest<{ id?: string }>(path, "POST", kind === "category" ? { name: result.data, sort_order: ordered.length, active: true } : { name: result.data });
+      setNewName(""); await onReload();
+      if (created.id) markAdded(created.id);
+      window.requestAnimationFrame(() => newInputRef.current?.focus());
+    }
     catch (caught) { setNewError(errorFor(caught)); } finally { setSavingId(null); }
   }
   function beginRename(item: CatalogListItem) { setEditingId(item.id); setEditingName(item.name); setRowState((current) => ({ ...current, [item.id]: {} })); }
@@ -268,14 +275,14 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
     const status = rowState[item.id];
     return <div className="border-b border-rule last:border-b-0" key={item.id}><div className="flex min-h-12 items-center gap-2 py-1">
       {editingId === item.id ? <Input className="h-11 flex-1" autoFocus value={editingName} onChange={(event) => setEditingName(event.target.value)} onBlur={() => { if (skipBlur.current) { skipBlur.current = false; return; } void saveRename(item); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveRename(item); } if (event.key === "Escape") { skipBlur.current = true; cancelRename(); } }} maxLength={40} /> : <button className="min-w-0 flex-1 truncate py-2 text-left font-medium hover:underline" type="button" onClick={() => beginRename(item)}>{item.name}</button>}
-      {status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
+       {status?.added ? <span className="inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Added</span> : status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
       {canManageVisibility ? <button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={item.active ? `Hide ${item.name}` : `Show ${item.name}`} aria-pressed={item.active} disabled={savingId === item.id} onClick={() => void toggleVisibility(item)}>{item.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}</button> : null}
       {canManageVisibility ? <><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} up`} disabled={index === 0 || savingId !== null} onClick={() => void move(item, -1)}><ChevronUp className="size-4" /></button><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} down`} disabled={index === group.length - 1 || savingId !== null} onClick={() => void move(item, 1)}><ChevronDown className="size-4" /></button></> : null}
     </div>{status?.error ? <p className="pb-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>;
   }
   return <section className="min-w-0"><header className="flex items-baseline justify-between gap-3 border-b border-rule pb-3"><h3 className="font-display text-xl font-bold">{title}</h3><span className="text-sm text-muted">{items.length}</span></header>
-    <form className="flex items-end gap-2 border-b border-rule py-4" onSubmit={(event) => void add(event)}><Input wrapperClassName="min-w-0 flex-1" label={kind === "category" ? "Add category" : "Add lens name"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /><Button variant="secondary" type="submit" disabled={savingId === "new"} loading={savingId === "new"}><Plus className="size-4" />Add</Button></form>
-    {newError ? <p className="border-b border-rule py-2 text-sm text-danger" role="alert">{newError}</p> : null}<div>{visible.map((item, index) => row(item, index, visible))}</div>
+     <form className="py-4" aria-label={kind === "category" ? "Add category" : "Add lens name"} onSubmit={(event) => void add(event)}><div className="flex h-12 w-full border border-rule bg-surface focus-within:outline-none focus-within:ring-2 focus-within:ring-fg focus-within:ring-offset-2"><input ref={newInputRef} className="min-w-0 flex-1 bg-transparent px-3 text-base text-fg outline-none placeholder:text-muted" aria-label={kind === "category" ? "New category" : "New lens name"} placeholder={kind === "category" ? "New category, for example Frame" : "New lens name"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /><Button className={`h-12 min-w-[88px] shrink-0 rounded-none border-y-0 border-r-0 border-l border-rule px-3 font-semibold whitespace-nowrap ${catalogNameSchema.safeParse(newName.trim()).success ? "bg-fg text-bg hover:bg-fg" : "bg-surface text-muted"}`} type="submit" disabled={savingId === "new" || !catalogNameSchema.safeParse(newName.trim()).success} loading={savingId === "new"}><Plus className="size-4 shrink-0" />Add</Button></div>{newError ? <p className="mt-2 text-xs text-danger" role="alert">{newError}</p> : null}</form>
+     <div>{visible.map((item, index) => row(item, index, visible))}</div>
     {hidden.length ? <div className="border-t border-rule"><button className="flex min-h-12 w-full items-center justify-between text-left text-sm font-medium text-muted" type="button" aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((current) => !current)}><span>Hidden ({hidden.length})</span>{hiddenOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}</button>{hiddenOpen ? hidden.map((item, index) => row(item, index, hidden)) : null}</div> : null}</section>;
 }
 
