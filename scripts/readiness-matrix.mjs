@@ -25,6 +25,8 @@ export async function permissionMatrix({ clients, gst, plain, user, customer, sa
     ["PATCH", "/api/brand-logos", brandLogo ? { id: brandLogo.id, name: brandLogo.name } : {}, [401, 403, 200]],
     ["DELETE", `/api/brand-logos/${brandLogo?.id ?? crypto.randomUUID()}`, undefined, [401, 403, 200]],
     ["GET", "/api/users", undefined, [401, 403, 200]],
+    ["GET", `/api/users/billers?shop_id=${gst.id}`, undefined, [401, 200, 200]],
+    ["GET", `/api/users/billers?shop_id=${plain.id}`, undefined, [401, 403, 200]],
     ["POST", "/api/users", {}, [401, 403, 422]],
     ["PATCH", "/api/users", { id: user.id, name: user.name }, [401, 403, 200]],
     ["POST", `/api/users/${user.id}/reset-password`, {}, [401, 403, 422]],

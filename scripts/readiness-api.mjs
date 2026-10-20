@@ -242,6 +242,10 @@ await check("change/reset passwords require matching confirm_password and retain
   await expect(keeper, "GET", "/api/auth/me", undefined, 401);
   await expect(keeper, "POST", "/api/auth/login", { username: user.username, password: credentials.keeper }, 200);
 });
+// The cap has been tested above. Reserve one slot for independent UI removal tests;
+// this hides only a generated fixture logo and never changes its issued invoices.
+const extraForPolish = (await expect(admin, "GET", "/api/brand-logos", undefined, 200)).brand_logos.find((logo) => logo.name === "Readiness Extra 4");
+if (extraForPolish) await expect(admin, "PATCH", "/api/brand-logos", { id: extraForPolish.id, active: false }, 200);
 if (process.env.READINESS_FIXTURE) await writeFile(process.env.READINESS_FIXTURE, JSON.stringify({ base, username: setup.username, password: credentials.admin, keeperUsername: user.username, keeperPassword: credentials.keeper, gst, plain, customer, prescription, plainSale, lens, brandLogo, earlierBrandLogo, deliveryDate }), { mode: 0o600 });
 await check("login lockout after five failures", async () => {
   const lock = client();

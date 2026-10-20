@@ -119,6 +119,7 @@ for (const width of [360, 768, 1280]) {
   });
   await record(`${width}: Lens sale, prescription, QR, balance`, async () => {
     await click(page, "New sale");
+    await page.getByLabel("Billed by", { exact: true }).selectOption({ label: "Readiness Keeper" });
     await page.getByLabel("Search name or phone").fill(fixture.customer.name);
     await page.getByText(fixture.customer.name, { exact: true }).first().click();
     await click(page, "Continue");
@@ -162,6 +163,7 @@ for (const width of [360, 768, 1280]) {
     await click(page, "Payment received"); const response = await saved; assert.equal(response.status(), 201);
     const request = await saleRequest; assert.equal(request.postDataJSON().delivery_date, fixture.deliveryDate);
     const sale = await response.json(); await page.waitForURL(/\/invoice\//);
+    assert.equal(sale.shop_snapshot.billed_by, "Readiness Keeper");
     assert.equal(sale.items.length, 2);
     assert.deepEqual(sale.items.map((item) => item.category_name), ["Lens", "Frame"]);
     assert.equal(sale.total_paise, 21800);
@@ -293,6 +295,24 @@ for (const width of [360, 768, 1280]) {
       }
     }
     await overflow(page, `${width}: settings overflow`);
+  });
+  await record(`${width}: admin removal confirmations`, async () => {
+    await page.goto(`${base}/settings/categories`);
+    const categoryRemove = page.getByRole("button", { name: "Remove", exact: true }).first();
+    await categoryRemove.waitFor();
+    await categoryRemove.click();
+    const categoryDialog = page.getByRole("dialog", { name: "Remove category", exact: true });
+    await categoryDialog.waitFor();
+    assert.match(await categoryDialog.innerText(), /past bill|hidden instead/i);
+    await categoryDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.goto(`${base}/settings/branding`);
+    const logoRemove = page.getByRole("button", { name: "Remove", exact: true }).first();
+    await logoRemove.waitFor();
+    await logoRemove.click();
+    const logoDialog = page.getByRole("dialog", { name: "Remove brand logo", exact: true });
+    await logoDialog.waitFor();
+    assert.match(await logoDialog.innerText(), /past bill|hidden instead/i);
+    await logoDialog.getByRole("button", { name: "Cancel", exact: true }).click();
   });
   if (width >= 768) await record(`${width}: sidebar persistence and default`, async () => {
     const expand = page.getByRole("button", { name: "Expand sidebar", exact: true });

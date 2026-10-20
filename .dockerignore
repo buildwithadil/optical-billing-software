@@ -1,0 +1,45 @@
+# Deny by default: local helpers, credentials, databases and audit artifacts are
+# never sent to the Docker daemon. Keep this allow-list aligned with the runner.
+**
+!Dockerfile
+!.dockerignore
+!Makefile
+!.nvmrc
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.base.json
+!vitest.config.ts
+!tailwind.config.cjs
+!src/
+!src/**
+!shared/
+!shared/**
+!web/
+!web/**
+!migrations/
+!migrations/*.sql
+!scripts/
+!scripts/release-local.mjs
+!scripts/readiness-*.mjs
+!scripts/measure-logo-snapshot.mjs
+!scripts/measure-d1-search.mjs
+!scripts/measure-d1-search.test.mjs
+!scripts/make-password-hash.mjs
+!scripts/make-password-hash.test.mjs
+# Re-exclude generated/private files even within otherwise allowed directories.
+**/node_modules
+**/dist
+**/.wrangler
+**/.d1
+**/.git
+**/.env*
+**/.dev.vars*
+**/*.db*
+**/*.sqlite*
+**/*.log
+**/*.pdf
+**/test-results
+**/playwright-report
+**/coverage
+**/.DS_Store
