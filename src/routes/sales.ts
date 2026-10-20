@@ -13,6 +13,7 @@ import { customerTokenIdsQuery } from "../lib/customer-search";
 import type { Env } from "../types";
 import { salesSearchMode } from "./sales-search";
 import { resolveShopLogo } from "../lib/shop-logo-assets";
+import { brandLogoStorage } from "../lib/brand-logo-storage";
 
 interface ShopSaleRow {
   id: string;
@@ -457,13 +458,12 @@ async function assertBrandLogos(env: Env, logoIds: string[]): Promise<void> {
   }
 }
 
-async function activeBrandLogoIds(env: Env): Promise<string[]> {
+export async function activeBrandLogoIds(env: Env): Promise<string[]> {
+  const storage = await brandLogoStorage(env);
   const rows = await env.DB.prepare(
-    `SELECT id
-     FROM brand_logos
-     WHERE active = 1
-     ORDER BY sort_order, name COLLATE NOCASE, id
-     LIMIT 20`
+    storage.kind === "legacy"
+      ? `SELECT id FROM brand_logos WHERE hidden = 0 ORDER BY created_at, name COLLATE NOCASE, id LIMIT 20`
+      : `SELECT id FROM brand_logos WHERE active = 1 ORDER BY sort_order, name COLLATE NOCASE, id LIMIT 20`
   ).all<{ id: string }>();
   return rows.results.map((row) => row.id);
 }
