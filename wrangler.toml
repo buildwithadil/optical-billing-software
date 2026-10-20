@@ -1,4 +1,4 @@
-name = "optical-pos"
+name = "optical"
 main = "src/index.ts"
 compatibility_date = "2026-10-11"
 workers_dev = true
@@ -10,8 +10,8 @@ run_worker_first = [ "/api/*" ]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "optical-pos"
-database_id = "895bcd28-0418-4a8f-8ca1-96d6d8f00ec4"
+database_name = "optical-billing-system"
+database_id = "0263f6ea-6b32-452d-bad4-4e1a618059f3"
 migrations_dir = "migrations"
 
 [observability]
