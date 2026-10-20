@@ -266,7 +266,7 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
   function markSaved(id: string) { setRowState((current) => ({ ...current, [id]: { saved: true } })); window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800); }
   function markAdded(id: string) { setRowState((current) => ({ ...current, [id]: { added: true } })); window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800); }
   async function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const result = catalogNameSchema.safeParse(newName.trim());
+    event.preventDefault(); if (savingId !== null) return; const result = catalogNameSchema.safeParse(newName.trim());
     if (!result.success) { setNewError(result.error.issues[0]?.message ?? "Enter a valid name"); return; }
     setSavingId("new"); setNewError(null);
     try {
@@ -319,14 +319,16 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
   }
   function row(item: CatalogListItem, index: number, group: CatalogListItem[]): ReactNode {
     const status = rowState[item.id];
-    return <div className={`border-b border-rule last:border-b-0 ${status?.added ? "animate-[catalog-row-flash_1.8s_ease-out]" : ""}`} key={item.id}><div className="flex min-h-12 items-center gap-2 py-1">
+    return <div data-catalog-row={item.id} className={`border-b border-rule last:border-b-0 ${status?.added ? "animate-[catalog-row-flash_1.8s_ease-out]" : ""}`} key={item.id}><div className="flex min-h-12 flex-wrap items-center gap-2 py-2">
+      <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
       {editingId === item.id ? <Input className="h-11 flex-1" autoFocus value={editingName} onChange={(event) => setEditingName(event.target.value)} onBlur={() => { if (skipBlur.current) { skipBlur.current = false; return; } void saveRename(item); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveRename(item); } if (event.key === "Escape") { skipBlur.current = true; cancelRename(); } }} maxLength={40} /> : <button className="min-w-0 flex-1 truncate py-2 text-left font-medium hover:underline" type="button" onClick={() => beginRename(item)}>{item.name}</button>}
         <Badge variant={item.active ? "paid" : "cancelled"}>{item.active ? "Active" : "Hidden"}</Badge>
+      </div><div className="flex shrink-0 items-center gap-1">
         {status?.added ? <span className="inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Added</span> : status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
        {canManageVisibility ? <button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={item.active ? `Hide ${item.name}` : `Show ${item.name}`} aria-pressed={item.active} disabled={savingId === item.id} onClick={() => void toggleVisibility(item)}>{item.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}</button> : null}
        {canManageVisibility ? <Button variant="danger-link" size="inline" type="button" disabled={savingId === item.id || removeBusy} onClick={() => setRemoveItem(item)}>Remove</Button> : null}
       {canManageVisibility ? <><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} up`} disabled={index === 0 || savingId !== null} onClick={() => void move(item, -1)}><ChevronUp className="size-4" /></button><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} down`} disabled={index === group.length - 1 || savingId !== null} onClick={() => void move(item, 1)}><ChevronDown className="size-4" /></button></> : null}
-    </div>{status?.error ? <p className="pb-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>;
+    </div></div>{status?.error ? <p className="pb-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>;
   }
    return <><section className="min-w-0"><header className="flex items-baseline justify-between gap-3 border-b border-rule pb-3"><h3 className="font-display text-xl font-bold">{title}</h3><span className="text-sm text-muted">{items.length}</span></header>
       <form className="border-b border-rule py-4" aria-label={kind === "category" ? "Add category" : "Add lens name"} onSubmit={(event) => void add(event)}><div className={kind === "category" ? "grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,12rem)_auto] sm:items-end" : "grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"}><label className="block text-sm font-medium text-fg"><span className="text-[13px] font-medium text-muted">{kind === "category" ? "Category name" : "Lens name"}</span><input ref={newInputRef} className="mt-2 h-12 w-full rounded-token border border-rule bg-surface px-3 text-base text-fg outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2" placeholder={kind === "category" ? "For example Frame" : "For example Clear"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /></label>{kind === "category" ? <Select label="Type" value={newKind} onChange={(event) => setNewKind(event.target.value as Category["kind"])}>{categoryKinds.map((categoryKind) => <option key={categoryKind.value} value={categoryKind.value}>{categoryKind.label}</option>)}</Select> : null}<Button className="h-12 min-w-[88px]" type="submit" disabled={savingId === "new" || !catalogNameSchema.safeParse(newName.trim()).success} loading={savingId === "new"}><Plus className="size-4 shrink-0" />Add</Button></div>{kind === "category" ? <label className="mt-3 flex min-h-11 items-center gap-3 text-sm text-fg"><input className="size-4" type="checkbox" checked={newRequiresRx} onChange={(event) => setNewRequiresRx(event.target.checked)} />Requires prescription</label> : null}{newError ? <p className="mt-2 text-xs text-danger" role="alert">{newError}</p> : null}</form>
@@ -338,9 +340,16 @@ function CategoriesSection() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [lensNames, setLensNames] = useState<LensName[]>([]);
   const [error, setError] = useState<string | null>(null);
-  async function load() { try { const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]); setCategories(categoryListResponseSchema.parse(categoryPayload).categories); setLensNames(lensNameListResponseSchema.parse(lensPayload).lens_names); } catch (caught) { setError(errorText(caught)); } }
-  useEffect(() => { void load(); }, []);
-  return <>{error ? <p className="mb-5 text-sm text-danger" role="alert">{error}</p> : null}<div className="grid gap-10 lg:grid-cols-2"><CatalogList title="Categories" kind="category" items={categories} onReload={load} /><CatalogList title="Lens names" kind="lens" items={lensNames} onReload={load} /></div></>;
+  async function load() {
+    try {
+      const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]);
+      const nextCategories = categoryListResponseSchema.parse(categoryPayload).categories;
+      const nextLenses = lensNameListResponseSchema.parse(lensPayload).lens_names;
+      setCategories(nextCategories); setLensNames(nextLenses); setError(null);
+    } catch (caught) { setError(errorText(caught)); throw caught; }
+  }
+  useEffect(() => { void load().catch(() => undefined); }, []);
+  return <>{error ? <p className="mb-5 text-sm text-danger" role="alert">{error}</p> : null}<div className="grid gap-10"><CatalogList title="Categories" kind="category" items={categories} onReload={load} /><CatalogList title="Lens names" kind="lens" items={lensNames} onReload={load} /></div></>;
 }
 
 function BrandLogosSection() {
