@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Rea
 import { z } from "zod";
 import { ArrowLeft, ChevronDown, ChevronUp, Check, ChevronLeft, ChevronRight, Eye, EyeOff, Plus } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { auditResponseSchema, brandLogoNameSchema, brandLogoSchema, categoryListResponseSchema, lensNameListResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type BrandLogo, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
+import { auditResponseSchema, brandLogoNameSchema, brandLogoSchema, categoryListResponseSchema, lensNameListResponseSchema, removalResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type BrandLogo, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
 import { accentForSurface, bestContrastText } from "../../../shared/theme";
 import { apiErrorMessage, apiRequest, deleteRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
@@ -218,6 +218,16 @@ function PlaceholderSection({ title }: { title: string }) { return <div classNam
 
 type CatalogListItem = Category | LensName;
 
+const categoryKinds: Array<{ value: Category["kind"]; label: string }> = [
+  { value: "frame", label: "Frame" },
+  { value: "lens", label: "Lens" },
+  { value: "contact_lens", label: "Contact lens" },
+  { value: "sunglasses", label: "Sunglasses" },
+  { value: "accessory", label: "Accessory" },
+  { value: "service", label: "Service" },
+  { value: "other", label: "Other" }
+];
+
 function CatalogRemoveSheet({ item, kind, open, busy, onClose, onRemove }: { item: CatalogListItem | null; kind: "category" | "lens"; open: boolean; busy: boolean; onClose: () => void; onRemove: () => Promise<void> }) {
   const label = kind === "category" ? "category" : "lens name";
   return <BottomSheet open={open} title={`Remove ${label}`} onClose={onClose}>
@@ -236,6 +246,8 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
   const toast = useToast();
   const canManageVisibility = user?.role === "admin";
   const [newName, setNewName] = useState("");
+  const [newKind, setNewKind] = useState<Category["kind"]>("other");
+  const [newRequiresRx, setNewRequiresRx] = useState(false);
   const [newError, setNewError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
@@ -258,8 +270,12 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
     if (!result.success) { setNewError(result.error.issues[0]?.message ?? "Enter a valid name"); return; }
     setSavingId("new"); setNewError(null);
     try {
-      const created = await jsonRequest<{ id?: string }>(path, "POST", kind === "category" ? { name: result.data, sort_order: ordered.length, active: true } : { name: result.data });
-      setNewName(""); await onReload();
+      const created = await jsonRequest<{ id?: string }>(path, "POST", kind === "category"
+        ? { name: result.data, kind: newKind, requires_rx: newRequiresRx, sort_order: ordered.length, active: true }
+        : { name: result.data });
+      setNewName("");
+      if (kind === "category") { setNewKind("other"); setNewRequiresRx(false); }
+      await onReload();
       if (created.id) markAdded(created.id);
       window.requestAnimationFrame(() => newInputRef.current?.focus());
     }
@@ -284,7 +300,7 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
     if (!removeItem || removeBusy) return;
     setRemoveBusy(true);
     try {
-      const response = await deleteRequest<{ message?: string }>(`${path}/${encodeURIComponent(removeItem.id)}`);
+      const response = removalResponseSchema.parse(await deleteRequest<unknown>(`${path}/${encodeURIComponent(removeItem.id)}`));
       await onReload();
       setRemoveItem(null);
       toast.show(response.message ?? `${kind === "category" ? "Category" : "Lens name"} removed.`);
@@ -305,14 +321,15 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
     const status = rowState[item.id];
     return <div className={`border-b border-rule last:border-b-0 ${status?.added ? "animate-[catalog-row-flash_1.8s_ease-out]" : ""}`} key={item.id}><div className="flex min-h-12 items-center gap-2 py-1">
       {editingId === item.id ? <Input className="h-11 flex-1" autoFocus value={editingName} onChange={(event) => setEditingName(event.target.value)} onBlur={() => { if (skipBlur.current) { skipBlur.current = false; return; } void saveRename(item); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveRename(item); } if (event.key === "Escape") { skipBlur.current = true; cancelRename(); } }} maxLength={40} /> : <button className="min-w-0 flex-1 truncate py-2 text-left font-medium hover:underline" type="button" onClick={() => beginRename(item)}>{item.name}</button>}
-       {status?.added ? <span className="inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Added</span> : status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
+        <Badge variant={item.active ? "paid" : "cancelled"}>{item.active ? "Active" : "Hidden"}</Badge>
+        {status?.added ? <span className="inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Added</span> : status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
        {canManageVisibility ? <button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={item.active ? `Hide ${item.name}` : `Show ${item.name}`} aria-pressed={item.active} disabled={savingId === item.id} onClick={() => void toggleVisibility(item)}>{item.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}</button> : null}
        {canManageVisibility ? <Button variant="danger-link" size="inline" type="button" disabled={savingId === item.id || removeBusy} onClick={() => setRemoveItem(item)}>Remove</Button> : null}
       {canManageVisibility ? <><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} up`} disabled={index === 0 || savingId !== null} onClick={() => void move(item, -1)}><ChevronUp className="size-4" /></button><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} down`} disabled={index === group.length - 1 || savingId !== null} onClick={() => void move(item, 1)}><ChevronDown className="size-4" /></button></> : null}
     </div>{status?.error ? <p className="pb-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>;
   }
    return <><section className="min-w-0"><header className="flex items-baseline justify-between gap-3 border-b border-rule pb-3"><h3 className="font-display text-xl font-bold">{title}</h3><span className="text-sm text-muted">{items.length}</span></header>
-     <form className="py-4" aria-label={kind === "category" ? "Add category" : "Add lens name"} onSubmit={(event) => void add(event)}><div className="flex h-12 w-full border border-rule bg-surface focus-within:outline-none focus-within:ring-2 focus-within:ring-fg focus-within:ring-offset-2"><input ref={newInputRef} className="min-w-0 flex-1 bg-transparent px-3 text-base text-fg outline-none placeholder:text-muted" aria-label={kind === "category" ? "New category" : "New lens name"} placeholder={kind === "category" ? "New category, for example Frame" : "New lens name"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /><Button className={`h-12 min-w-[88px] shrink-0 rounded-none border-y-0 border-r-0 border-l border-rule px-3 font-semibold whitespace-nowrap ${catalogNameSchema.safeParse(newName.trim()).success ? "bg-fg text-bg hover:bg-fg" : "bg-surface text-muted"}`} type="submit" disabled={savingId === "new" || !catalogNameSchema.safeParse(newName.trim()).success} loading={savingId === "new"}><Plus className="size-4 shrink-0" />Add</Button></div>{newError ? <p className="mt-2 text-xs text-danger" role="alert">{newError}</p> : null}</form>
+      <form className="border-b border-rule py-4" aria-label={kind === "category" ? "Add category" : "Add lens name"} onSubmit={(event) => void add(event)}><div className={kind === "category" ? "grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,12rem)_auto] sm:items-end" : "grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"}><label className="block text-sm font-medium text-fg"><span className="text-[13px] font-medium text-muted">{kind === "category" ? "Category name" : "Lens name"}</span><input ref={newInputRef} className="mt-2 h-12 w-full rounded-token border border-rule bg-surface px-3 text-base text-fg outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2" placeholder={kind === "category" ? "For example Frame" : "For example Clear"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /></label>{kind === "category" ? <Select label="Type" value={newKind} onChange={(event) => setNewKind(event.target.value as Category["kind"])}>{categoryKinds.map((categoryKind) => <option key={categoryKind.value} value={categoryKind.value}>{categoryKind.label}</option>)}</Select> : null}<Button className="h-12 min-w-[88px]" type="submit" disabled={savingId === "new" || !catalogNameSchema.safeParse(newName.trim()).success} loading={savingId === "new"}><Plus className="size-4 shrink-0" />Add</Button></div>{kind === "category" ? <label className="mt-3 flex min-h-11 items-center gap-3 text-sm text-fg"><input className="size-4" type="checkbox" checked={newRequiresRx} onChange={(event) => setNewRequiresRx(event.target.checked)} />Requires prescription</label> : null}{newError ? <p className="mt-2 text-xs text-danger" role="alert">{newError}</p> : null}</form>
      <div>{visible.map((item, index) => row(item, index, visible))}</div>
        {hidden.length ? <div className="border-t border-rule"><button className="flex min-h-12 w-full items-center justify-between text-left text-sm font-medium text-muted" type="button" aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((current) => !current)}><span>Hidden ({hidden.length})</span>{hiddenOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}</button>{hiddenOpen ? hidden.map((item, index) => row(item, index, hidden)) : null}</div> : null}</section><CatalogRemoveSheet item={removeItem} kind={kind} open={removeItem !== null} busy={removeBusy} onClose={() => { if (!removeBusy) setRemoveItem(null); }} onRemove={removeItemConfirmed} /></>;
 }
@@ -484,7 +501,7 @@ function BrandLogosSection() {
     if (!removeLogo || removeBusy) return;
     setRemoveBusy(true);
     try {
-      const response = await deleteRequest<{ outcome?: "deleted" | "hidden"; message?: string }>(`/api/brand-logos/${encodeURIComponent(removeLogo.id)}`);
+       const response = removalResponseSchema.parse(await deleteRequest<unknown>(`/api/brand-logos/${encodeURIComponent(removeLogo.id)}`));
       replaceLogos(response.outcome === "deleted" ? logos.filter((logo) => logo.id !== removeLogo.id) : logos.map((logo) => logo.id === removeLogo.id ? { ...logo, active: false } : logo));
       setRemoveLogo(null);
       toast.show(response.message ?? "Brand logo removed.");
@@ -507,7 +524,7 @@ function BrandLogosSection() {
         return <article className="border border-rule bg-surface p-4" key={logo.id}>
           <div className="flex h-28 items-center justify-center border border-rule bg-bg p-2"><img className="max-h-[100px] max-w-full object-contain" src={logo.data_url} alt={logo.name} /></div>
           <div className="mt-4"><Input label="Name" maxLength={40} value={nameDrafts[logo.id] ?? logo.name} disabled={saving} onChange={(event) => setNameDrafts((current) => ({ ...current, [logo.id]: event.target.value }))} onBlur={() => void saveName(logo)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />{status?.error ? <p className="mt-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3"><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" role="switch" aria-label={`Hide ${logo.name}`} checked={!logo.active} disabled={saving} onChange={() => void patchLogo(logo, { active: !logo.active })} />Hide</label><div className="flex items-center gap-1"><Button variant="danger-link" size="inline" type="button" disabled={saving || removeBusy} onClick={() => setRemoveLogo(logo)}>Remove</Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} left`} disabled={saving || index === 0} onClick={() => void moveLogo(logo, -1)}><ChevronLeft className="size-4" /></Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} right`} disabled={saving || index === ordered.length - 1} onClick={() => void moveLogo(logo, 1)}><ChevronRight className="size-4" /></Button></div></div>
+           <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3"><div className="flex items-center gap-3"><Badge variant={logo.active ? "paid" : "cancelled"}>{logo.active ? "Active" : "Hidden"}</Badge><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" role="switch" aria-label={`Hide ${logo.name}`} checked={!logo.active} disabled={saving} onChange={() => void patchLogo(logo, { active: !logo.active })} />Hide</label></div><div className="flex items-center gap-1"><Button variant="danger-link" size="inline" type="button" disabled={saving || removeBusy} onClick={() => setRemoveLogo(logo)}>Remove</Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} left`} disabled={saving || index === 0} onClick={() => void moveLogo(logo, -1)}><ChevronLeft className="size-4" /></Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} right`} disabled={saving || index === ordered.length - 1} onClick={() => void moveLogo(logo, 1)}><ChevronRight className="size-4" /></Button></div></div>
           {status?.saved ? <p className="mt-3 inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Saved</p> : null}
         </article>;
       })}

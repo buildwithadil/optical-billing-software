@@ -280,6 +280,13 @@ export const brandLogoSchema = z.object({
 });
 export const brandLogoListResponseSchema = z.object({ brand_logos: z.array(brandLogoSchema) });
 
+export const removalResponseSchema = z.object({
+  ok: z.literal(true),
+  outcome: z.enum(["deleted", "hidden"]),
+  message: z.string()
+});
+export type RemovalResponse = z.infer<typeof removalResponseSchema>;
+
 export const themeAccentSchema = hexColorSchema
   .refine((accent) => !isDangerHue(accent), "Red is reserved for warnings. Pick another color.")
   .refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode");

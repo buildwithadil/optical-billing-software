@@ -123,7 +123,7 @@ describe("brand logo API payloads", () => {
     const db = database({ id, name: "Ray-Ban", active: 1 }, 1);
     db.first.mockResolvedValueOnce({ id, name: "Ray-Ban", active: 1 }).mockResolvedValueOnce({ count: 2 });
     const res = await invoke(removeBrandLogo, db, undefined, "DELETE");
-    expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "hidden", message: "Bills already issued keep it" });
+    expect(res.json).toHaveBeenCalledWith({ ok: true, outcome: "hidden", message: "Used on past bills, so it was hidden. Existing bills keep this logo." });
     expect(db.statements.some((statement) => statement.sql.includes("UPDATE brand_logos SET active = 0"))).toBe(true);
   });
 

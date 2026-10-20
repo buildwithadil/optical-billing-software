@@ -156,7 +156,13 @@ export const removeBrandLogo: Handler<Env> = async (req, res) => {
       at
     })
   ]);
-  res.json({ ok: true, outcome: used ? "hidden" : "deleted", message: used ? "Bills already issued keep it" : "Brand logo removed." });
+  res.json({
+    ok: true,
+    outcome: used ? "hidden" : "deleted",
+    message: used
+      ? "Used on past bills, so it was hidden. Existing bills keep this logo."
+      : "Brand logo removed."
+  });
 };
 
 export function brandLogosRouter(): Router<Env> {
