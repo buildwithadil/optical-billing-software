@@ -9,7 +9,7 @@ the owner's written reason. Keep secrets, backup files, and account IDs private.
 - [ ] `npm test` passes on the release commit.
 - [ ] `npm run build` passes.
 - [ ] `npx --no-install wrangler deploy --dry-run` passes.
-- [ ] `.nvmrc`, `package-lock.json`, Dockerfile, README, and `.env.example`/vars
+- [ ] `.nvmrc`, `package-lock.json`, Dockerfile, README, and `.dev.vars.example`
       instructions are present and reproducible.
 - [ ] `git status` contains no secrets, databases, generated PDFs, screenshots,
       traces, or unrelated local helper changes.
