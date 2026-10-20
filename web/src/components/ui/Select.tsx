@@ -22,6 +22,7 @@ export function Select({ label, hint, error, unwrapped = false, controlSize = "d
         {...props}
         id={selectId}
         className={`mt-2 ${styles}`}
+        aria-label={props["aria-label"] ?? label}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${selectId}-error` : hint ? `${selectId}-hint` : undefined}
       >

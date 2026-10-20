@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type Rea
 import { z } from "zod";
 import { ArrowLeft, ChevronDown, ChevronUp, Check, ChevronLeft, ChevronRight, Eye, EyeOff, Plus } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { auditResponseSchema, brandLogoNameSchema, brandLogoSchema, categoryListResponseSchema, lensNameListResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type BrandLogo, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
+import { auditResponseSchema, brandLogoNameSchema, brandLogoSchema, categoryListResponseSchema, lensNameListResponseSchema, removalResponseSchema, shopInputSchema, shopPatchSchema, shopSchema, themeSchema, themeUpdateSchema, type AdminUser, type AuditEntry, type BrandLogo, type Category, type LensName, type Shop, type ShopInput, type ThemeUpdate } from "../../../shared/schemas";
 import { accentForSurface, bestContrastText } from "../../../shared/theme";
 import { apiErrorMessage, apiRequest, deleteRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
@@ -218,28 +218,67 @@ function PlaceholderSection({ title }: { title: string }) { return <div classNam
 
 type CatalogListItem = Category | LensName;
 
+const categoryKinds: Array<{ value: Category["kind"]; label: string }> = [
+  { value: "frame", label: "Frame" },
+  { value: "lens", label: "Lens" },
+  { value: "contact_lens", label: "Contact lens" },
+  { value: "sunglasses", label: "Sunglasses" },
+  { value: "accessory", label: "Accessory" },
+  { value: "service", label: "Service" },
+  { value: "other", label: "Other" }
+];
+
+function CatalogRemoveSheet({ item, kind, open, busy, onClose, onRemove }: { item: CatalogListItem | null; kind: "category" | "lens"; open: boolean; busy: boolean; onClose: () => void; onRemove: () => Promise<void> }) {
+  const label = kind === "category" ? "category" : "lens name";
+  return <BottomSheet open={open} title={`Remove ${label}`} onClose={onClose}>
+    <div className="space-y-4"><p className="text-sm text-muted">Remove <span className="font-semibold text-fg">{item?.name}</span>? If it appears on a past bill, it will be hidden instead so the bill keeps its name.</p><div className="flex flex-wrap gap-3"><Button variant="secondary" type="button" disabled={busy} onClick={onClose}>Cancel</Button><Button variant="danger-solid" type="button" loading={busy} onClick={() => void onRemove()}>Remove</Button></div></div>
+  </BottomSheet>;
+}
+
+function BrandLogoRemoveSheet({ logo, open, busy, onClose, onRemove }: { logo: BrandLogo | null; open: boolean; busy: boolean; onClose: () => void; onRemove: () => Promise<void> }) {
+  return <BottomSheet open={open} title="Remove brand logo" onClose={onClose}>
+    <div className="space-y-4"><p className="text-sm text-muted">Remove <span className="font-semibold text-fg">{logo?.name}</span>? If it appears on a past bill, it will be hidden instead so that bill keeps its logo.</p><div className="flex flex-wrap gap-3"><Button variant="secondary" type="button" disabled={busy} onClick={onClose}>Cancel</Button><Button variant="danger-solid" type="button" loading={busy} onClick={() => void onRemove()}>Remove</Button></div></div>
+  </BottomSheet>;
+}
+
 function CatalogList({ title, kind, items, onReload }: { title: string; kind: "category" | "lens"; items: CatalogListItem[]; onReload: () => Promise<void> }) {
   const { user } = useAuth();
+  const toast = useToast();
   const canManageVisibility = user?.role === "admin";
   const [newName, setNewName] = useState("");
+  const [newKind, setNewKind] = useState<Category["kind"]>("other");
+  const [newRequiresRx, setNewRequiresRx] = useState(false);
   const [newError, setNewError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
   const [hiddenOpen, setHiddenOpen] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [rowState, setRowState] = useState<Record<string, { saved?: boolean; error?: string }>>({});
+  const [rowState, setRowState] = useState<Record<string, { saved?: boolean; added?: boolean; error?: string }>>({});
+  const [removeItem, setRemoveItem] = useState<CatalogListItem | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
   const skipBlur = useRef(false);
+  const newInputRef = useRef<HTMLInputElement>(null);
   const ordered = [...items].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name));
   const visible = ordered.filter((item) => item.active);
   const hidden = ordered.filter((item) => !item.active);
   const path = kind === "category" ? "/api/categories" : "/api/lens-names";
   const errorFor = (caught: unknown) => errorText(caught);
   function markSaved(id: string) { setRowState((current) => ({ ...current, [id]: { saved: true } })); window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800); }
+  function markAdded(id: string) { setRowState((current) => ({ ...current, [id]: { added: true } })); window.setTimeout(() => setRowState((current) => ({ ...current, [id]: {} })), 1800); }
   async function add(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const result = catalogNameSchema.safeParse(newName);
+    event.preventDefault(); if (savingId !== null) return; const result = catalogNameSchema.safeParse(newName.trim());
     if (!result.success) { setNewError(result.error.issues[0]?.message ?? "Enter a valid name"); return; }
     setSavingId("new"); setNewError(null);
-    try { await jsonRequest(path, "POST", kind === "category" ? { name: result.data, sort_order: ordered.length, active: true } : { name: result.data }); setNewName(""); await onReload(); }
+    try {
+      const created = await jsonRequest<{ id?: string }>(path, "POST", kind === "category"
+        ? { name: result.data, kind: newKind, requires_rx: newRequiresRx, sort_order: ordered.length, active: true }
+        : { name: result.data });
+      setNewName("");
+      if (kind === "category") { setNewKind("other"); setNewRequiresRx(false); }
+      await onReload();
+      if (created.id) markAdded(created.id);
+      window.requestAnimationFrame(() => newInputRef.current?.focus());
+    }
     catch (caught) { setNewError(errorFor(caught)); } finally { setSavingId(null); }
   }
   function beginRename(item: CatalogListItem) { setEditingId(item.id); setEditingName(item.name); setRowState((current) => ({ ...current, [item.id]: {} })); }
@@ -257,6 +296,20 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
     try { await jsonRequest(path, "PATCH", { id: item.id, active: !item.active }); await onReload(); markSaved(item.id); }
     catch (caught) { setRowState((current) => ({ ...current, [item.id]: { error: errorFor(caught) } })); } finally { setSavingId(null); }
   }
+  async function removeItemConfirmed() {
+    if (!removeItem || removeBusy) return;
+    setRemoveBusy(true);
+    try {
+      const response = removalResponseSchema.parse(await deleteRequest<unknown>(`${path}/${encodeURIComponent(removeItem.id)}`));
+      await onReload();
+      setRemoveItem(null);
+      toast.show(response.message ?? `${kind === "category" ? "Category" : "Lens name"} removed.`);
+    } catch (caught) {
+      toast.showError(caught);
+    } finally {
+      setRemoveBusy(false);
+    }
+  }
   async function move(item: CatalogListItem, direction: -1 | 1) {
     if (!canManageVisibility || savingId === item.id) return; const group = item.active ? visible : hidden; const index = group.findIndex((candidate) => candidate.id === item.id); const target = group[index + direction]; if (!target) return;
     const nextGroup = [...group]; [nextGroup[index], nextGroup[index + direction]] = [nextGroup[index + direction], nextGroup[index]]; const nextOrder = item.active ? [...nextGroup, ...hidden] : [...visible, ...nextGroup];
@@ -266,26 +319,37 @@ function CatalogList({ title, kind, items, onReload }: { title: string; kind: "c
   }
   function row(item: CatalogListItem, index: number, group: CatalogListItem[]): ReactNode {
     const status = rowState[item.id];
-    return <div className="border-b border-rule last:border-b-0" key={item.id}><div className="flex min-h-12 items-center gap-2 py-1">
+    return <div data-catalog-row={item.id} className={`border-b border-rule last:border-b-0 ${status?.added ? "animate-[catalog-row-flash_1.8s_ease-out]" : ""}`} key={item.id}><div className="flex min-h-12 flex-wrap items-center gap-2 py-2">
+      <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
       {editingId === item.id ? <Input className="h-11 flex-1" autoFocus value={editingName} onChange={(event) => setEditingName(event.target.value)} onBlur={() => { if (skipBlur.current) { skipBlur.current = false; return; } void saveRename(item); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void saveRename(item); } if (event.key === "Escape") { skipBlur.current = true; cancelRename(); } }} maxLength={40} /> : <button className="min-w-0 flex-1 truncate py-2 text-left font-medium hover:underline" type="button" onClick={() => beginRename(item)}>{item.name}</button>}
-      {status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
-      {canManageVisibility ? <button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={item.active ? `Hide ${item.name}` : `Show ${item.name}`} aria-pressed={item.active} disabled={savingId === item.id} onClick={() => void toggleVisibility(item)}>{item.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}</button> : null}
+        <Badge variant={item.active ? "paid" : "cancelled"}>{item.active ? "Active" : "Hidden"}</Badge>
+      </div><div className="flex shrink-0 items-center gap-1">
+        {status?.added ? <span className="inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Added</span> : status?.saved ? <span className="inline-flex items-center gap-1 text-xs text-muted"><Check className="size-3" />Saved</span> : null}
+       {canManageVisibility ? <button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={item.active ? `Hide ${item.name}` : `Show ${item.name}`} aria-pressed={item.active} disabled={savingId === item.id} onClick={() => void toggleVisibility(item)}>{item.active ? <Eye className="size-4" /> : <EyeOff className="size-4" />}</button> : null}
+       {canManageVisibility ? <Button variant="danger-link" size="inline" type="button" disabled={savingId === item.id || removeBusy} onClick={() => setRemoveItem(item)}>Remove</Button> : null}
       {canManageVisibility ? <><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} up`} disabled={index === 0 || savingId !== null} onClick={() => void move(item, -1)}><ChevronUp className="size-4" /></button><button className="grid size-10 shrink-0 place-items-center text-muted hover:bg-surface hover:text-fg" type="button" aria-label={`Move ${item.name} down`} disabled={index === group.length - 1 || savingId !== null} onClick={() => void move(item, 1)}><ChevronDown className="size-4" /></button></> : null}
-    </div>{status?.error ? <p className="pb-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>;
+    </div></div>{status?.error ? <p className="pb-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>;
   }
-  return <section className="min-w-0"><header className="flex items-baseline justify-between gap-3 border-b border-rule pb-3"><h3 className="font-display text-xl font-bold">{title}</h3><span className="text-sm text-muted">{items.length}</span></header>
-    <form className="flex items-end gap-2 border-b border-rule py-4" onSubmit={(event) => void add(event)}><Input wrapperClassName="min-w-0 flex-1" label={kind === "category" ? "Add category" : "Add lens name"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /><Button variant="secondary" type="submit" disabled={savingId === "new"} loading={savingId === "new"}><Plus className="size-4" />Add</Button></form>
-    {newError ? <p className="border-b border-rule py-2 text-sm text-danger" role="alert">{newError}</p> : null}<div>{visible.map((item, index) => row(item, index, visible))}</div>
-    {hidden.length ? <div className="border-t border-rule"><button className="flex min-h-12 w-full items-center justify-between text-left text-sm font-medium text-muted" type="button" aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((current) => !current)}><span>Hidden ({hidden.length})</span>{hiddenOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}</button>{hiddenOpen ? hidden.map((item, index) => row(item, index, hidden)) : null}</div> : null}</section>;
+   return <><section className="min-w-0"><header className="flex items-baseline justify-between gap-3 border-b border-rule pb-3"><h3 className="font-display text-xl font-bold">{title}</h3><span className="text-sm text-muted">{items.length}</span></header>
+      <form className="border-b border-rule py-4" aria-label={kind === "category" ? "Add category" : "Add lens name"} onSubmit={(event) => void add(event)}><div className={kind === "category" ? "grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,12rem)_auto] sm:items-end" : "grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end"}><label className="block text-sm font-medium text-fg"><span className="text-[13px] font-medium text-muted">{kind === "category" ? "Category name" : "Lens name"}</span><input ref={newInputRef} className="mt-2 h-12 w-full rounded-token border border-rule bg-surface px-3 text-base text-fg outline-none placeholder:text-muted focus-visible:ring-2 focus-visible:ring-fg focus-visible:ring-offset-2" placeholder={kind === "category" ? "For example Frame" : "For example Clear"} maxLength={40} value={newName} onChange={(event) => { setNewName(event.target.value); setNewError(null); }} /></label>{kind === "category" ? <Select label="Type" value={newKind} onChange={(event) => setNewKind(event.target.value as Category["kind"])}>{categoryKinds.map((categoryKind) => <option key={categoryKind.value} value={categoryKind.value}>{categoryKind.label}</option>)}</Select> : null}<Button className="h-12 min-w-[88px]" type="submit" disabled={savingId === "new" || !catalogNameSchema.safeParse(newName.trim()).success} loading={savingId === "new"}><Plus className="size-4 shrink-0" />Add</Button></div>{kind === "category" ? <label className="mt-3 flex min-h-11 items-center gap-3 text-sm text-fg"><input className="size-4" type="checkbox" checked={newRequiresRx} onChange={(event) => setNewRequiresRx(event.target.checked)} />Requires prescription</label> : null}{newError ? <p className="mt-2 text-xs text-danger" role="alert">{newError}</p> : null}</form>
+     <div>{visible.map((item, index) => row(item, index, visible))}</div>
+       {hidden.length ? <div className="border-t border-rule"><button className="flex min-h-12 w-full items-center justify-between text-left text-sm font-medium text-muted" type="button" aria-expanded={hiddenOpen} onClick={() => setHiddenOpen((current) => !current)}><span>Hidden ({hidden.length})</span>{hiddenOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}</button>{hiddenOpen ? hidden.map((item, index) => row(item, index, hidden)) : null}</div> : null}</section><CatalogRemoveSheet item={removeItem} kind={kind} open={removeItem !== null} busy={removeBusy} onClose={() => { if (!removeBusy) setRemoveItem(null); }} onRemove={removeItemConfirmed} /></>;
 }
 
 function CategoriesSection() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [lensNames, setLensNames] = useState<LensName[]>([]);
   const [error, setError] = useState<string | null>(null);
-  async function load() { try { const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]); setCategories(categoryListResponseSchema.parse(categoryPayload).categories); setLensNames(lensNameListResponseSchema.parse(lensPayload).lens_names); } catch (caught) { setError(errorText(caught)); } }
-  useEffect(() => { void load(); }, []);
-  return <>{error ? <p className="mb-5 text-sm text-danger" role="alert">{error}</p> : null}<div className="grid gap-10 lg:grid-cols-2"><CatalogList title="Categories" kind="category" items={categories} onReload={load} /><CatalogList title="Lens names" kind="lens" items={lensNames} onReload={load} /></div></>;
+  async function load() {
+    try {
+      const [categoryPayload, lensPayload] = await Promise.all([apiRequest<unknown>("/api/categories?include_inactive=1"), apiRequest<unknown>("/api/lens-names?include_inactive=1")]);
+      const nextCategories = categoryListResponseSchema.parse(categoryPayload).categories;
+      const nextLenses = lensNameListResponseSchema.parse(lensPayload).lens_names;
+      setCategories(nextCategories); setLensNames(nextLenses); setError(null);
+    } catch (caught) { setError(errorText(caught)); throw caught; }
+  }
+  useEffect(() => { void load().catch(() => undefined); }, []);
+  return <>{error ? <p className="mb-5 text-sm text-danger" role="alert">{error}</p> : null}<div className="grid gap-10"><CatalogList title="Categories" kind="category" items={categories} onReload={load} /><CatalogList title="Lens names" kind="lens" items={lensNames} onReload={load} /></div></>;
 }
 
 function BrandLogosSection() {
@@ -302,6 +366,9 @@ function BrandLogosSection() {
   const [newFileBusy, setNewFileBusy] = useState(false);
   const [newBusy, setNewBusy] = useState(false);
   const [newError, setNewError] = useState<string | null>(null);
+  const [removeLogo, setRemoveLogo] = useState<BrandLogo | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const toast = useToast();
 
   const ordered = [...logos].sort((left, right) => left.sort_order - right.sort_order || left.name.localeCompare(right.name) || left.id.localeCompare(right.id));
 
@@ -439,6 +506,21 @@ function BrandLogosSection() {
     }
   }
 
+  async function removeLogoConfirmed(): Promise<void> {
+    if (!removeLogo || removeBusy) return;
+    setRemoveBusy(true);
+    try {
+       const response = removalResponseSchema.parse(await deleteRequest<unknown>(`/api/brand-logos/${encodeURIComponent(removeLogo.id)}`));
+      replaceLogos(response.outcome === "deleted" ? logos.filter((logo) => logo.id !== removeLogo.id) : logos.map((logo) => logo.id === removeLogo.id ? { ...logo, active: false } : logo));
+      setRemoveLogo(null);
+      toast.show(response.message ?? "Brand logo removed.");
+    } catch (caught) {
+      toast.showError(caught);
+    } finally {
+      setRemoveBusy(false);
+    }
+  }
+
   if (user?.role !== "admin") return null;
 
   return <section className="mt-10 max-w-[960px] border-t border-rule pt-8" aria-labelledby="brand-logos-title">
@@ -451,7 +533,7 @@ function BrandLogosSection() {
         return <article className="border border-rule bg-surface p-4" key={logo.id}>
           <div className="flex h-28 items-center justify-center border border-rule bg-bg p-2"><img className="max-h-[100px] max-w-full object-contain" src={logo.data_url} alt={logo.name} /></div>
           <div className="mt-4"><Input label="Name" maxLength={40} value={nameDrafts[logo.id] ?? logo.name} disabled={saving} onChange={(event) => setNameDrafts((current) => ({ ...current, [logo.id]: event.target.value }))} onBlur={() => void saveName(logo)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />{status?.error ? <p className="mt-2 text-xs text-danger" role="alert">{status.error}</p> : null}</div>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3"><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" role="switch" aria-label={`Hide ${logo.name}`} checked={!logo.active} disabled={saving} onChange={() => void patchLogo(logo, { active: !logo.active })} />Hide</label><div className="flex gap-1"><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} left`} disabled={saving || index === 0} onClick={() => void moveLogo(logo, -1)}><ChevronLeft className="size-4" /></Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} right`} disabled={saving || index === ordered.length - 1} onClick={() => void moveLogo(logo, 1)}><ChevronRight className="size-4" /></Button></div></div>
+           <div className="mt-3 flex items-center justify-between gap-2 border-t border-rule pt-3"><div className="flex items-center gap-3"><Badge variant={logo.active ? "paid" : "cancelled"}>{logo.active ? "Active" : "Hidden"}</Badge><label className="flex min-h-11 items-center gap-2 text-sm text-muted"><input type="checkbox" role="switch" aria-label={`Hide ${logo.name}`} checked={!logo.active} disabled={saving} onChange={() => void patchLogo(logo, { active: !logo.active })} />Hide</label></div><div className="flex items-center gap-1"><Button variant="danger-link" size="inline" type="button" disabled={saving || removeBusy} onClick={() => setRemoveLogo(logo)}>Remove</Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} left`} disabled={saving || index === 0} onClick={() => void moveLogo(logo, -1)}><ChevronLeft className="size-4" /></Button><Button variant="ghost" size="icon" type="button" aria-label={`Move ${logo.name} right`} disabled={saving || index === ordered.length - 1} onClick={() => void moveLogo(logo, 1)}><ChevronRight className="size-4" /></Button></div></div>
           {status?.saved ? <p className="mt-3 inline-flex items-center gap-1 text-xs text-muted" role="status"><Check className="size-3" />Saved</p> : null}
         </article>;
       })}
@@ -463,6 +545,7 @@ function BrandLogosSection() {
         <Button className="mt-3 w-full" variant="secondary" type="button" disabled={newFileBusy} loading={newBusy} onClick={() => void addLogo()}><Plus className="size-4" />Add logo</Button>
       </article>
     </div>}
+    <BrandLogoRemoveSheet logo={removeLogo} open={removeLogo !== null} busy={removeBusy} onClose={() => { if (!removeBusy) setRemoveLogo(null); }} onRemove={removeLogoConfirmed} />
   </section>;
 }
 

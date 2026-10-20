@@ -1,5 +1,6 @@
-import { describe, expect, test } from "vitest";
-import { responseSale, snapshotShop } from "./sales";
+import { describe, expect, test, vi } from "vitest";
+import { activeBrandLogoIds, responseSale, snapshotShop } from "./sales";
+import type { Env } from "../types";
 
 const shop = {
   id: "shop",
@@ -74,5 +75,31 @@ describe("sale shop phone2 snapshots", () => {
   test("keeps legacy snapshots readable and supplies a nullable phone2 response field", () => {
     const response = responseSale(sale, 0);
     expect(response.shop_snapshot).toMatchObject({ name: "Legacy Shop", paper_format: "A4", phone2: null });
+    expect(response.shop_snapshot.billed_by).toBeNull();
+    expect(JSON.parse(sale.shop_snapshot)).not.toHaveProperty("billed_by");
+  });
+
+  test("keeps the saved billed-by value rather than resolving a live user name", () => {
+    const snapshot = JSON.stringify(snapshotShop(shop, "Original Biller"));
+    expect(responseSale({ ...sale, shop_snapshot: snapshot }, 0).shop_snapshot.billed_by).toBe("Original Biller");
+  });
+});
+
+describe("sale brand-logo selection", () => {
+  test("uses visible legacy logos when no explicit logo list is supplied", async () => {
+    const statements: string[] = [];
+    const prepare = vi.fn((sql: string) => {
+      statements.push(sql);
+      return {
+        all: vi.fn().mockResolvedValue({
+          results: sql === "PRAGMA table_info(brand_logos)"
+            ? [{ name: "id" }, { name: "name" }, { name: "logo_data_url" }, { name: "hidden" }, { name: "created_by" }, { name: "created_at" }]
+            : [{ id: "legacy-logo" }]
+        })
+      };
+    });
+
+    await expect(activeBrandLogoIds({ DB: { prepare } } as unknown as Env)).resolves.toEqual(["legacy-logo"]);
+    expect(statements.some((sql) => sql.includes("WHERE hidden = 0"))).toBe(true);
   });
 });

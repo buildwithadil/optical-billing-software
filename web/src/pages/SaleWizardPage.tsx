@@ -7,6 +7,7 @@ import {
   categorySchema,
   customerSchema,
   deliveryDateSchema,
+  billerListResponseSchema,
   lensNameListResponseSchema,
   saleDiscountSchema,
   prescriptionRecordSchema,
@@ -16,6 +17,7 @@ import {
   gstPercentTextSchema,
   type Category,
   type Customer,
+  type Biller,
   type LensName,
   type PublicShop
 } from "../../../shared/schemas";
@@ -29,9 +31,10 @@ import { ApiError, apiRequest, jsonRequest } from "../lib/api";
 import { useAuth } from "../auth/AuthContext";
 import { cacheSale, gstRateCacheKey, paymentCacheKey, saleDraftCacheKey, type SaleResponse } from "../lib/sales";
 import type { PrescriptionInput } from "../../../shared/rx";
-import { BottomBar, BottomSheet, Button, EmptyState, Input, Page, Textarea, useToast } from "../components/ui";
+import { BottomBar, BottomSheet, Button, EmptyState, Input, Page, Select, Textarea, useToast } from "../components/ui";
 import { focusFirstError, useSchemaForm } from "../hooks/useSchemaForm";
 import { itemEditorFormSchema } from "../lib/form-schemas";
+import { cacheBillers, readCachedBillers } from "../lib/billers";
 
 export type WizardStep = "customer" | "items" | "prescription" | "payment";
 
@@ -56,6 +59,7 @@ export interface SaleDraft {
   delivery_date: string | null;
   notes: string;
   payment: PaymentDraft | null;
+  billed_by_user_id: string | null;
 }
 
 interface RestoredDraft {
@@ -102,7 +106,7 @@ function withWizardHistory(state: unknown, draftId: string, step: WizardStep): R
 }
 
 function newDraft(shopId: string): SaleDraft {
-  return { id: crypto.randomUUID(), shop_id: shopId, customer: null, items: [], prescription_id: null, prescription: null, discount: { type: "amount", amount_paise: 0 }, delivery_date: null, notes: "", payment: null };
+  return { id: crypto.randomUUID(), shop_id: shopId, customer: null, items: [], prescription_id: null, prescription: null, discount: { type: "amount", amount_paise: 0 }, delivery_date: null, notes: "", payment: null, billed_by_user_id: null };
 }
 
 function restorePaymentDraft(value: unknown): PaymentDraft | null {
@@ -163,7 +167,8 @@ export function restoreSaleDraft(value: unknown): SaleDraft | null {
     discount: discount.data,
     delivery_date: deliveryDate.data,
     notes: candidate.notes,
-    payment
+    payment,
+    billed_by_user_id: typeof candidate.billed_by_user_id === "string" ? candidate.billed_by_user_id : null
   };
 }
 
@@ -208,6 +213,10 @@ function isLensCategory(category: Category | null | undefined): boolean {
   return Boolean(category && (category.kind === "lens" || category.kind === "contact_lens" || category.name.toLocaleLowerCase().includes("lens")));
 }
 
+function billerLabel(biller: Biller, showRole: boolean): string {
+  return showRole ? `${biller.name} · ${biller.role === "admin" ? "Admin" : "Shopkeeper"}` : biller.name;
+}
+
 function lensNameFromDetails(details: string | null | undefined): string {
   if (!details) return "";
   try {
@@ -249,6 +258,8 @@ export function SaleWizardPage() {
   const { shops, user, activeShopId } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [lensNames, setLensNames] = useState<LensName[]>([]);
+  const [billers, setBillers] = useState<Biller[]>([]);
+  const [billerNotice, setBillerNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState<SaleDraft | null>(null);
   const [step, setStep] = useState<WizardStep>("customer");
   const [loading, setLoading] = useState(true);
@@ -276,11 +287,44 @@ export function SaleWizardPage() {
   }, []);
 
   useEffect(() => {
+    if (!user || !activeShopId) return;
+    let cancelled = false;
+    const currentUser: Biller = { id: user.id, name: user.name, role: user.role };
+    const cached = readCachedBillers(user.id, activeShopId);
+    setBillers([]);
+    setBillerNotice(null);
+    void apiRequest<unknown>(`/api/users/billers?shop_id=${encodeURIComponent(activeShopId)}`)
+      .then((payload) => {
+        if (cancelled) return;
+        const next = billerListResponseSchema.parse(payload).billers;
+        if (!next.length) throw new Error("No active billed-by users are available for this shop");
+        setBillers(next);
+        cacheBillers(user.id, activeShopId, next);
+      })
+      .catch((caught: unknown) => {
+        if (cancelled) return;
+        if (!(caught instanceof ApiError)) {
+          setBillers(cached?.length ? cached : [currentUser]);
+          setBillerNotice("Using identities saved on this device. Availability is checked when the sale syncs.");
+        } else {
+          setBillers([]);
+          setBillerNotice("Unable to load billed-by users. Reconnect or reload before saving.");
+        }
+      });
+    return () => { cancelled = true; };
+  }, [activeShopId, user, online]);
+
+  useEffect(() => {
     if (shops.length === 0 || draft || !activeShopId || !user) return;
     const restored = readDraft(user.id, shops, activeShopId);
     setDraft(restored?.draft ?? newDraft(activeShopId));
     if (restored) setStep(restored.step);
   }, [shops, activeShopId, draft, user]);
+
+  useEffect(() => {
+    if (billers.length !== 1) return;
+    setDraft((current) => current && !current.billed_by_user_id ? { ...current, billed_by_user_id: billers[0].id } : current);
+  }, [billers, draft?.id]);
 
   useEffect(() => {
     if (!draft || !user) return;
@@ -335,6 +379,8 @@ export function SaleWizardPage() {
       return calculateSaleTotals({ lines, discount: draft.discount, gst_applied: selectedShop.gst_applied, tax_inclusive: selectedShop.tax_inclusive, tax_split: isIgst ? "igst" : "cgst_sgst" });
     } catch { return null; }
   }, [draft, selectedShop]);
+  const selectedBillerId = draft?.billed_by_user_id ?? "";
+  const selectedBillerAvailable = billers.some((biller) => biller.id === selectedBillerId);
 
   function updateDraft(updater: (current: SaleDraft) => SaleDraft) { setDraft((current) => current ? updater(current) : current); }
   function removeItem(id: string) { updateDraft((current) => ({ ...current, items: current.items.filter((item) => item.id !== id) })); }
@@ -448,6 +494,10 @@ export function SaleWizardPage() {
 
   async function saveSale(firstPayment: PaymentPayload | null = null): Promise<PaymentSubmissionResult> {
     if (!canStartSaleSave(saving) || !draft || !draft.customer || !selectedShop || !totals || !user) return "rejected";
+    if (!selectedBillerId) {
+      toast.show("Choose an active billed-by user.");
+      return "rejected";
+    }
     const summary = step === "payment" ? summaryValidationRef.current?.() : { discount: draft.discount, delivery_date: draft.delivery_date, notes: draft.notes };
     if (!summary) return "rejected";
     setLastPayment(firstPayment); setSaving(true); setError(null);
@@ -457,6 +507,7 @@ export function SaleWizardPage() {
         shop_id: selectedShop.id,
         customer_id: draft.customer.id,
         prescription_id: draft.prescription_id,
+        billed_by_user_id: selectedBillerId,
         items: draft.items.map((item) => ({ category_id: item.category_id, category_name: item.category_name, lens_name: item.lens_name.trim() || null, qty: item.qty, unit_price_paise: item.unit_price_paise, gst_rate_bp: item.gst_rate_bp })),
         discount: summary.discount,
         delivery_date: summary.delivery_date,
@@ -495,7 +546,17 @@ export function SaleWizardPage() {
      <header className="sticky top-0 z-20 border-b border-rule bg-bg"><div className="mx-auto flex min-h-16 max-w-4xl items-center gap-3 px-5 sm:px-8"><Button className="shrink-0" variant="ghost" size="icon" type="button" aria-label={step === "customer" ? "Exit sale" : "Back"} title={step === "customer" ? "Exit sale" : "Back"} onClick={step === "customer" ? requestExit : goBack}>{step === "customer" ? <X className="size-5" /> : <ArrowLeft className="size-5" />}</Button><div><p className="font-display font-bold">New sale</p><p className="text-sm text-muted">{selectedShop.name}</p>{!online ? <p className="offline-status mt-1" aria-live="polite">Offline</p> : null}</div></div></header>
     <div className="mx-auto max-w-4xl px-5 py-6 sm:px-8">
       <div className="mt-2" aria-label={`Step ${visibleIndex + 1} of 4`}><div className="flex items-center justify-between text-sm text-muted"><span>Step {visibleIndex + 1} of 4</span><span>{stepLabels[visibleIndex]?.label}</span></div><div className="mt-3 h-px bg-rule"><div className="h-px bg-fg transition-[width]" style={{ width: `${((visibleIndex + 1) / 4) * 100}%` }} /></div></div>
-      {step === "customer" ? <section className="mt-8 border border-rule bg-surface p-6"><h1 className="font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
+       {step === "customer" ? <section className="mt-8 border border-rule bg-surface p-6"><h1 className="font-display text-2xl font-bold tracking-tight">Who is this sale for?</h1><div className="mt-6"><CustomerPicker value={draft.customer} onChange={(customer) => updateDraft((current) => ({ ...current, customer, prescription_id: null, prescription: null }))} /></div></section> : null}
+       {step === "customer" || step === "payment" ? <section className="mt-6 max-w-lg" aria-label="Invoice attribution">
+         <Select label="Billed by" value={selectedBillerId} disabled={saving || billers.length === 0} onChange={(event) => updateDraft((current) => ({ ...current, billed_by_user_id: event.target.value }))}>
+           <option value="">Choose the person preparing this bill</option>
+           {selectedBillerId && !selectedBillerAvailable ? <option value={selectedBillerId}>Previously selected person — verify availability</option> : null}
+           {billers.map((biller) => <option key={biller.id} value={biller.id}>{billerLabel(biller, billers.some((other) => other.id !== biller.id && other.name === biller.name))}</option>)}
+         </Select>
+         <p className="mt-2 text-[13px] text-muted">Choose for each new bill on a shared device. Your signed-in account still controls permissions and audit history.</p>
+         {billerNotice ? <p className="mt-2 text-[13px] text-muted" role="status">{billerNotice}</p> : null}
+         {selectedBillerId && !selectedBillerAvailable ? <p className="mt-2 text-sm text-danger" role="alert">This person is no longer in the current list. Choose an active person, or retry a previously submitted sale to retrieve its original invoice.</p> : null}
+       </section> : null}
        {step === "items" ? <ItemsStep categories={categories} lensNames={lensNames} shop={selectedShop} userId={user.id} items={draft.items} onAdd={(item) => { updateDraft((current) => ({ ...current, items: [...current.items, item] })); toast.show("Item added"); }} onUpdate={updateItem} onRemove={removeItem} onOpenPrescription={() => goToStep("prescription")} onCreateCategory={createCategory} onRenameCategory={renameCategory} onCreateLensName={createLensName} onRenameLensName={renameLensName} /> : null}
       {step === "prescription" ? <section className="mt-8 border border-rule bg-surface p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="font-display text-2xl font-bold tracking-tight">Prescription</h1><p className="mt-2 text-sm text-muted">Optional. Add one, or skip this step.</p></div><div className="flex flex-wrap gap-2"><Button variant="secondary" type="button" disabled={prescriptionBusy || !draft.customer} onClick={() => void useLastPrescription()} loading={prescriptionBusy}>Use last prescription</Button><Button variant="ghost" type="button" disabled={prescriptionBusy} onClick={() => { updateDraft((current) => ({ ...current, prescription: null, prescription_id: null })); goToStep("payment"); }}>Skip</Button></div></div><div className="mt-6"><RxForm key={draft.prescription_id ?? "new"} initialValue={draft.prescription ?? emptyPrescription()} busy={prescriptionBusy} serverError={error} onChange={(value) => updateDraft((current) => ({ ...current, prescription: value, prescription_id: null }))} onSubmit={savePrescription} /></div></section> : null}
        {step === "payment" && totals ? <section className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]"><div className="rounded-none border border-rule bg-surface p-6"><p className="text-sm text-muted">Step {visibleIndex + 1} of 4</p><h1 className="mt-2 font-display text-2xl font-bold tracking-tight">Payment</h1><PaymentStepSummary draft={draft} validationRef={summaryValidationRef} busy={saving} totals={totals} setDiscount={(discount) => updateDraft((current) => ({ ...current, discount }))} setDeliveryDate={(delivery_date) => updateDraft((current) => ({ ...current, delivery_date }))} setNotes={(notes) => updateDraft((current) => ({ ...current, notes }))} /><PaymentPanel shop={selectedShop} totalPaise={totals.total_paise} invoiceNote={`Sale ${draft.id.slice(0, 8)}`} pendingKey={paymentCacheKey("sale", user.id, selectedShop.id, draft.id)} isAdmin={user.role === "admin"} busy={saving} error={error} initialDraft={draft.payment ?? undefined} onDraftChange={(payment) => updateDraft((current) => ({ ...current, payment }))} onConfirm={(payment) => saveSale(payment)} onSkip={() => void saveSale(null)} onBack={goBack} confirmLabel="Payment received" sticky /></div><aside className="hidden border-l border-rule pl-6 lg:block"><p className="text-sm text-muted">Live total</p><p className="mt-2 font-display text-3xl font-bold tabular-nums">{formatINR(totals.total_paise)}</p><p className="mt-6 text-sm text-muted">Balance after payment updates as you type.</p></aside></section> : null}

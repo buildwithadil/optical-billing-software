@@ -13,3 +13,11 @@ binding = "DB"
 database_name = "optical-pos"
 database_id = "895bcd28-0418-4a8f-8ca1-96d6d8f00ec4"
 migrations_dir = "migrations"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true

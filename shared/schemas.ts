@@ -280,6 +280,13 @@ export const brandLogoSchema = z.object({
 });
 export const brandLogoListResponseSchema = z.object({ brand_logos: z.array(brandLogoSchema) });
 
+export const removalResponseSchema = z.object({
+  ok: z.literal(true),
+  outcome: z.enum(["deleted", "hidden"]),
+  message: z.string()
+});
+export type RemovalResponse = z.infer<typeof removalResponseSchema>;
+
 export const themeAccentSchema = hexColorSchema
   .refine((accent) => !isDangerHue(accent), "Red is reserved for warnings. Pick another color.")
   .refine(hasThemeAccentContrast, "Accent must meet WCAG AA in light and dark mode");
@@ -398,6 +405,12 @@ export const userCreateSchema = z.object({
     for (const issue of result.error.issues) ctx.addIssue({ code: "custom", path: ["password"], message: issue.message });
   }
 });
+
+/** Minimal shop-scoped identities for invoice attribution, not user administration. */
+export const billerListQuerySchema = z.object({ shop_id: z.string().uuid() }).strict();
+export const billerSchema = z.object({ id: z.string().uuid(), name: z.string(), role: roleSchema });
+export const billerListResponseSchema = z.object({ billers: z.array(billerSchema) });
+export type Biller = z.infer<typeof billerSchema>;
 
 export const userPatchSchema = z.object({
   id: z.string().uuid(),
@@ -593,6 +606,7 @@ export const saleCreateSchema = z.object({
   shop_id: z.string().uuid(),
   customer_id: z.string().uuid(),
   prescription_id: z.string().uuid().nullable().optional(),
+  billed_by_user_id: z.string().uuid().nullable().optional(),
   delivery_date: deliveryDateSchema.nullable().optional(),
   logo_ids: z.array(z.string().uuid()).max(20).superRefine((ids, ctx) => {
     if (new Set(ids).size !== ids.length) ctx.addIssue({ code: "custom", message: "Choose each brand logo only once" });
